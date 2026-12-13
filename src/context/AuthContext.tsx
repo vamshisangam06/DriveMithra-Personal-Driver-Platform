@@ -112,6 +112,10 @@ function mapFirebaseAuthError(err: unknown, fallback: string, providerLabel?: st
       return 'Google sign-in window was closed before completing authentication.';
     case 'auth/popup-blocked':
       return 'Browser blocked the sign-in popup. Allow popups for this site or use Email / Mobile OTP.';
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return `Domain "${host}" is not authorized in Firebase Authentication. Add "${host}" under Firebase Console -> Authentication -> Settings -> Authorized domains.`;
+    }
     case 'auth/invalid-action-code':
     case 'auth/expired-action-code':
       return 'This sign-in link has expired or already been used. Request a fresh link.';
