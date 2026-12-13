@@ -1,10 +1,18 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
+  createUserWithEmailAndPassword,
+  isSignInWithEmailLink,
   onAuthStateChanged,
   RecaptchaVerifier,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  sendSignInLinkToEmail,
+  signInWithEmailAndPassword,
+  signInWithEmailLink,
   signInWithPhoneNumber,
   signInWithPopup,
   signOut as firebaseSignOut,
+  updateProfile,
   type ConfirmationResult,
   type User as FirebaseUser,
 } from 'firebase/auth';
@@ -18,17 +26,27 @@ import {
 import type { UserProfile, UserRole } from '../types/domain';
 
 const BOOTSTRAP_ADMIN_EMAIL = 'tharurs990@gmail.com';
+const EMAIL_LINK_STORAGE_KEY = 'drivemithra_pending_email_signin';
 
 interface AuthContextValue {
   authReady: boolean;
   firebaseUser: FirebaseUser | null;
   userProfile: UserProfile | null;
   isAdmin: boolean;
+  needsEmailVerification: boolean;
   activePortal: UserRole | 'onboarding' | null;
   setActivePortal: (portal: UserRole | 'onboarding' | null) => void;
   authError: string | null;
   clearAuthError: () => void;
   signInWithGoogle: () => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  signUpWithEmail: (fullName: string, email: string, password: string) => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
+  sendEmailMagicLink: (email: string) => Promise<void>;
+  completeEmailMagicLink: (email: string) => Promise<void>;
+  pendingEmailLinkCompletion: boolean;
+  resendVerificationEmail: () => Promise<void>;
+  refreshVerificationStatus: () => Promise<boolean>;
   sendPhoneOtp: (phoneNumberE164: string, containerId: string) => Promise<void>;
   verifyPhoneOtp: (code: string) => Promise<void>;
   resetPhoneOtp: () => void;
@@ -71,6 +89,37 @@ function normalizeIndianPhone(input: string): string {
   return `+${digits}`;
 }
 
+function mapFirebaseAuthError(err: unknown, fallback: string, providerLabel?: string): string {
+  const code = (err as { code?: string })?.code ?? '';
+  switch (code) {
+    case 'auth/operation-not-allowed':
+      return `${providerLabel || 'This sign-in method'} is not enabled yet in Firebase Console. Enable it under Authentication -> Sign-in method, or use Google Sign-In right away.`;
+    case 'auth/invalid-email':
+      return 'Enter a valid email address.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled. Contact DriveMithra Operations for assistance.';
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return 'Incorrect email or password. Double-check your credentials or reset your password.';
+    case 'auth/email-already-in-use':
+      return 'An account with this email already exists. Switch to Sign In instead.';
+    case 'auth/weak-password':
+      return 'Use a stronger password with at least 6 characters.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Please wait a few minutes before trying again or use Google Sign-In.';
+    case 'auth/popup-closed-by-user':
+      return 'Google sign-in window was closed before completing authentication.';
+    case 'auth/popup-blocked':
+      return 'Browser blocked the sign-in popup. Allow popups for this site or use Email / Mobile OTP.';
+    case 'auth/invalid-action-code':
+    case 'auth/expired-action-code':
+      return 'This sign-in link has expired or already been used. Request a fresh link.';
+    default:
+      return err instanceof Error ? err.message : fallback;
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
@@ -79,6 +128,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [activePortal, setActivePortal] = useState<UserRole | 'onboarding' | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [otpSent, setOtpSent] = useState(false);
+  const [pendingEmailLinkCompletion, setPendingEmailLinkCompletion] = useState(false);
 
   const confirmationRef = useRef<ConfirmationResult | null>(null);
   const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
@@ -88,6 +138,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUserProfile(null);
       setIsAdmin(false);
       setActivePortal(null);
+      return;
+    }
+
+    const verifiedIdentity = Boolean(user.emailVerified || user.phoneNumber);
+    if (!verifiedIdentity) {
+      setUserProfile(null);
+      setIsAdmin(false);
+      setActivePortal('onboarding');
       return;
     }
 
@@ -110,11 +168,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (profile) {
       setActivePortal(profile.role);
     } else if (adminAuthorized) {
-      // Let admin see the portal selector on WelcomeAuthPage or switch cleanly
       setActivePortal('onboarding');
     } else {
       setActivePortal('onboarding');
     }
+  }, []);
+
+  // Automatically complete passwordless Email Link sign-in when returning from inbox
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const href = window.location.href;
+    if (!isSignInWithEmailLink(auth, href)) return;
+
+    const storedEmail = window.localStorage.getItem(EMAIL_LINK_STORAGE_KEY);
+    if (!storedEmail) {
+      setPendingEmailLinkCompletion(true);
+      return;
+    }
+
+    signInWithEmailLink(auth, storedEmail, href)
+      .then(() => {
+        window.localStorage.removeItem(EMAIL_LINK_STORAGE_KEY);
+        window.history.replaceState({}, '', window.location.pathname);
+        setPendingEmailLinkCompletion(false);
+      })
+      .catch((err) => {
+        setAuthError(mapFirebaseAuthError(err, 'Could not complete email link sign-in.', 'Email Link'));
+        setPendingEmailLinkCompletion(false);
+      });
   }, []);
 
   useEffect(() => {
@@ -136,11 +217,156 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
+      const msg = mapFirebaseAuthError(err, 'Google sign-in failed.', 'Google Sign-In');
       setAuthError(msg);
-      throw err;
+      throw new Error(msg);
     }
   }, []);
+
+  const signInWithEmail = useCallback(async (email: string, password: string) => {
+    setAuthError(null);
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !password) {
+      const msg = 'Enter both your email address and password.';
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+    try {
+      await signInWithEmailAndPassword(auth, cleanEmail, password);
+    } catch (err) {
+      const msg = mapFirebaseAuthError(err, 'Could not sign in with email and password.', 'Email & Password');
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+  }, []);
+
+  const signUpWithEmail = useCallback(async (fullName: string, email: string, password: string) => {
+    setAuthError(null);
+    const cleanName = fullName.trim();
+    const cleanEmail = email.trim();
+    if (cleanName.length < 2) {
+      const msg = 'Enter your full name (at least 2 characters).';
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+    if (!cleanEmail) {
+      const msg = 'Enter a valid email address.';
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+    if (password.length < 6) {
+      const msg = 'Password must be at least 6 characters long.';
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+      await updateProfile(cred.user, { displayName: cleanName });
+      await sendEmailVerification(cred.user, {
+        url: window.location.origin,
+      });
+      setFirebaseUser({ ...cred.user });
+    } catch (err) {
+      const msg = mapFirebaseAuthError(err, 'Could not create your account.', 'Email & Password');
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+  }, []);
+
+  const sendPasswordReset = useCallback(async (email: string) => {
+    setAuthError(null);
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      const msg = 'Enter the email address for your DriveMithra account.';
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail, {
+        url: window.location.origin,
+      });
+    } catch (err) {
+      const msg = mapFirebaseAuthError(err, 'Unable to send password reset email.', 'Email & Password');
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+  }, []);
+
+  const sendEmailMagicLink = useCallback(async (email: string) => {
+    setAuthError(null);
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      const msg = 'Enter your email address to receive a sign-in link.';
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+    try {
+      await sendSignInLinkToEmail(auth, cleanEmail, {
+        url: window.location.origin,
+        handleCodeInApp: true,
+      });
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(EMAIL_LINK_STORAGE_KEY, cleanEmail);
+      }
+    } catch (err) {
+      const msg = mapFirebaseAuthError(err, 'Unable to send sign-in link.', 'Email Link (Passwordless)');
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+  }, []);
+
+  const completeEmailMagicLink = useCallback(async (email: string) => {
+    setAuthError(null);
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      const msg = 'Enter the email address where you received the sign-in link.';
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+    try {
+      await signInWithEmailLink(auth, cleanEmail, window.location.href);
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem(EMAIL_LINK_STORAGE_KEY);
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+      setPendingEmailLinkCompletion(false);
+    } catch (err) {
+      const msg = mapFirebaseAuthError(err, 'Could not verify the sign-in link.', 'Email Link');
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+  }, []);
+
+  const resendVerificationEmail = useCallback(async () => {
+    setAuthError(null);
+    if (!auth.currentUser) {
+      throw new Error('Sign in first to request a verification email.');
+    }
+    try {
+      await sendEmailVerification(auth.currentUser, {
+        url: window.location.origin,
+      });
+    } catch (err) {
+      const msg = mapFirebaseAuthError(err, 'Could not resend verification email.');
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+  }, []);
+
+  const refreshVerificationStatus = useCallback(async (): Promise<boolean> => {
+    setAuthError(null);
+    if (!auth.currentUser) return false;
+    await auth.currentUser.reload();
+    await auth.currentUser.getIdToken(true);
+    const refreshed = auth.currentUser;
+    setFirebaseUser(refreshed);
+    if (refreshed.emailVerified || refreshed.phoneNumber) {
+      await loadIdentity(refreshed);
+      return true;
+    }
+    return false;
+  }, [loadIdentity]);
 
   const sendPhoneOtp = useCallback(async (rawPhone: string, containerId: string) => {
     setAuthError(null);
@@ -164,14 +390,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       confirmationRef.current = result;
       setOtpSent(true);
     } catch (err) {
-      const code = (err as { code?: string })?.code ?? '';
-      let msg = err instanceof Error ? err.message : 'Could not send OTP.';
-      if (code === 'auth/operation-not-allowed' || code === 'auth/billing-not-enabled') {
-        msg =
-          'Phone OTP requires enabling the Phone Sign-In provider in Firebase Console (Authentication -> Sign-in method -> Phone, or adding test phone numbers). You can also use Google Sign-In immediately.';
-      } else if (code === 'auth/too-many-requests') {
-        msg = 'Too many OTP attempts. Please wait a few minutes or use Google Sign-In.';
-      }
+      const msg = mapFirebaseAuthError(err, 'Could not send OTP.', 'Phone OTP');
       setAuthError(msg);
       throw new Error(msg);
     }
@@ -256,6 +475,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [loadIdentity],
   );
 
+  const needsEmailVerification = Boolean(
+    firebaseUser && !firebaseUser.emailVerified && !firebaseUser.phoneNumber,
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -263,11 +486,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         firebaseUser,
         userProfile,
         isAdmin,
+        needsEmailVerification,
         activePortal,
         setActivePortal,
         authError,
         clearAuthError: () => setAuthError(null),
         signInWithGoogle,
+        signInWithEmail,
+        signUpWithEmail,
+        sendPasswordReset,
+        sendEmailMagicLink,
+        completeEmailMagicLink,
+        pendingEmailLinkCompletion,
+        resendVerificationEmail,
+        refreshVerificationStatus,
         sendPhoneOtp,
         verifyPhoneOtp,
         resetPhoneOtp,
