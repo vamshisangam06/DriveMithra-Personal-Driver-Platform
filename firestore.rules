@@ -1,0 +1,1538 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // GLOBAL SAFETY NET (Default Deny)
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // PRIMITIVE HELPERS
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedIdentity() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.phone_number != null
+      );
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'tharurs990@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStringBetween(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isTerminalBookingStatus(status) {
+      return status in ['cancelled', 'expired', 'rejected', 'refunded'];
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS
+    // =========================================================================
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'role', 'accountStatus', 'phoneVerified', 'city', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fullName', 'role', 'accountStatus', 'phoneVerified', 'city', 'profileImage', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isStringBetween(data.fullName, 2, 100)
+        && data.role in ['customer', 'driver', 'admin', 'super_admin']
+        && data.accountStatus in ['active', 'suspended', 'pending_verification']
+        && data.phoneVerified is bool
+        && isStringBetween(data.city, 2, 64)
+        && (!('profileImage' in data) || isStringBetween(data.profileImage, 0, 512))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateContact(data) {
+      return data.keys().hasAll(['uid', 'phoneNumber', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'phoneNumber', 'email', 'emergencyContactName', 'emergencyContactPhone', 'updatedAt'])
+        && isValidId(data.uid)
+        && isStringBetween(data.phoneNumber, 0, 20)
+        && isStringBetween(data.email, 0, 160)
+        && (!('emergencyContactName' in data) || isStringBetween(data.emergencyContactName, 0, 100))
+        && (!('emergencyContactPhone' in data) || isStringBetween(data.emergencyContactPhone, 0, 20))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['customerId', 'uid', 'fullName', 'city', 'defaultAddress', 'savedAddresses', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['customerId', 'uid', 'fullName', 'city', 'defaultAddress', 'savedAddresses', 'createdAt', 'updatedAt'])
+        && isValidId(data.customerId)
+        && isValidId(data.uid)
+        && data.customerId == data.uid
+        && isStringBetween(data.fullName, 2, 100)
+        && isStringBetween(data.city, 2, 64)
+        && isStringBetween(data.defaultAddress, 0, 250)
+        && data.savedAddresses is list
+        && data.savedAddresses.size() <= 10
+        && (data.savedAddresses.size() == 0 || isStringBetween(data.savedAddresses[0], 1, 250))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomerVehicle(data) {
+      return data.keys().hasAll(['vehicleId', 'customerId', 'vehicleType', 'brand', 'model', 'registrationNumber', 'transmissionType', 'fuelType', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['vehicleId', 'customerId', 'vehicleType', 'brand', 'model', 'registrationNumber', 'transmissionType', 'fuelType', 'nickname', 'createdAt', 'updatedAt'])
+        && isValidId(data.vehicleId)
+        && isValidId(data.customerId)
+        && data.vehicleType in ['hatchback', 'sedan', 'suv', 'luxury', 'mpv']
+        && isStringBetween(data.brand, 1, 60)
+        && isStringBetween(data.model, 1, 60)
+        && isStringBetween(data.registrationNumber, 4, 20)
+        && data.registrationNumber.matches('^[A-Z0-9 -]+$')
+        && data.transmissionType in ['manual', 'automatic']
+        && data.fuelType in ['petrol', 'diesel', 'cng', 'electric', 'hybrid']
+        && (!('nickname' in data) || isStringBetween(data.nickname, 0, 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriver(data) {
+      return data.keys().hasAll(['driverId', 'uid', 'fullName', 'experienceYears', 'languages', 'serviceAreas', 'transmissionCapabilities', 'verificationStatus', 'availabilityStatus', 'averageRating', 'totalTrips', 'city', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['driverId', 'uid', 'fullName', 'profileImage', 'experienceYears', 'languages', 'serviceAreas', 'transmissionCapabilities', 'verificationStatus', 'availabilityStatus', 'averageRating', 'totalTrips', 'city', 'rejectionReason', 'createdAt', 'updatedAt'])
+        && isValidId(data.driverId)
+        && isValidId(data.uid)
+        && data.driverId == data.uid
+        && isStringBetween(data.fullName, 2, 100)
+        && (!('profileImage' in data) || isStringBetween(data.profileImage, 0, 512))
+        && data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 60
+        && data.languages is list && data.languages.size() >= 1 && data.languages.size() <= 10 && isStringBetween(data.languages[0], 2, 40)
+        && data.serviceAreas is list && data.serviceAreas.size() >= 1 && data.serviceAreas.size() <= 15 && isStringBetween(data.serviceAreas[0], 2, 64)
+        && data.transmissionCapabilities is list && data.transmissionCapabilities.size() >= 1 && data.transmissionCapabilities.size() <= 2 && data.transmissionCapabilities.hasOnly(['manual', 'automatic'])
+        && data.verificationStatus in ['pending', 'under_review', 'verified', 'rejected', 'suspended']
+        && data.availabilityStatus in ['offline', 'online', 'busy', 'suspended']
+        && data.averageRating is number && data.averageRating >= 0 && data.averageRating <= 5
+        && data.totalTrips is number && data.totalTrips >= 0
+        && isStringBetween(data.city, 2, 64)
+        && (!('rejectionReason' in data) || isStringBetween(data.rejectionReason, 0, 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriverPrivateInfo(data) {
+      return data.keys().hasAll(['driverId', 'phoneNumber', 'email', 'licenceNumber', 'licenceExpiry', 'aadhaarLast4', 'documentsReady', 'updatedAt'])
+        && data.keys().hasOnly(['driverId', 'phoneNumber', 'email', 'licenceNumber', 'licenceExpiry', 'aadhaarLast4', 'documentsReady', 'updatedAt'])
+        && isValidId(data.driverId)
+        && isStringBetween(data.phoneNumber, 0, 20)
+        && isStringBetween(data.email, 0, 160)
+        && isStringBetween(data.licenceNumber, 0, 40)
+        && isStringBetween(data.licenceExpiry, 0, 20)
+        && isStringBetween(data.aadhaarLast4, 0, 4)
+        && data.documentsReady is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriverDocument(data) {
+      return data.keys().hasAll(['documentId', 'driverId', 'documentType', 'storagePath', 'verificationStatus', 'uploadedAt'])
+        && data.keys().hasOnly(['documentId', 'driverId', 'documentType', 'storagePath', 'fileName', 'mimeType', 'documentNumber', 'issueDate', 'expiryDate', 'verificationStatus', 'rejectionReason', 'reviewedBy', 'reviewedAt', 'uploadedAt'])
+        && isValidId(data.documentId)
+        && isValidId(data.driverId)
+        && data.documentType in ['driving_licence', 'aadhaar', 'pan', 'police_clearance', 'profile_photo']
+        && isStringBetween(data.storagePath, 3, 300)
+        && (!('fileName' in data) || isStringBetween(data.fileName, 1, 120))
+        && (!('mimeType' in data) || isStringBetween(data.mimeType, 3, 80))
+        && (!('documentNumber' in data) || isStringBetween(data.documentNumber, 0, 64))
+        && (!('issueDate' in data) || isStringBetween(data.issueDate, 0, 20))
+        && (!('expiryDate' in data) || isStringBetween(data.expiryDate, 0, 20))
+        && data.verificationStatus in ['pending', 'under_review', 'verified', 'rejected']
+        && (!('rejectionReason' in data) || isStringBetween(data.rejectionReason, 0, 300))
+        && (!('reviewedBy' in data) || isValidId(data.reviewedBy))
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp)
+        && data.uploadedAt is timestamp;
+    }
+
+    function isValidHandoverChecklist(chk) {
+      return chk is map
+        && chk.keys().hasAll(['exteriorWalkaroundOk', 'fuelLevelChecked', 'keysAndDocsVerified'])
+        && chk.keys().hasOnly(['exteriorWalkaroundOk', 'fuelLevelChecked', 'keysAndDocsVerified'])
+        && chk.exteriorWalkaroundOk is bool
+        && chk.fuelLevelChecked is bool
+        && chk.keysAndDocsVerified is bool;
+    }
+
+    function isValidBookingOtpPrivate(data) {
+      return data.keys().hasAll(['otp', 'otpExpiresAtMs', 'updatedAt'])
+        && data.keys().hasOnly(['otp', 'otpExpiresAtMs', 'updatedAt'])
+        && isStringBetween(data.otp, 4, 6)
+        && data.otp.matches('^[0-9]{4,6}$')
+        && data.otpExpiresAtMs is number
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll(['bookingId', 'bookingReference', 'customerId', 'vehicleId', 'vehicleSummary', 'bookingType', 'city', 'pickupAddress', 'bookingDate', 'pickupTime', 'estimatedDurationHours', 'estimatedFare', 'bookingStatus', 'paymentStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['bookingId', 'bookingReference', 'customerId', 'assignedDriverId', 'assignedDriverName', 'preferredDriverId', 'preferredDriverName', 'vehicleId', 'vehicleSummary', 'vehicleTransmission', 'bookingType', 'city', 'pickupAddress', 'pickupArea', 'pickupLat', 'pickupLng', 'destinationAddress', 'destinationLat', 'destinationLng', 'bookingDate', 'pickupTime', 'estimatedDurationHours', 'estimatedFare', 'driverEstimatedEarnings', 'finalFare', 'driverFinalEarnings', 'bookingStatus', 'paymentStatus', 'matchingExpiresAtMs', 'specialInstructions', 'cancellationReason', 'cancellationFeeInr', 'driverEtaMinutes', 'driverDistanceKm', 'lastLocationSyncAtMs', 'pickupOtpHash', 'otpSalt', 'otpExpiresAtMs', 'otpChallengeSignature', 'otpAttempts', 'otpVerified', 'otpVerifiedAt', 'handoverConfirmedByDriver', 'handoverConfirmedByCustomer', 'handoverChecklist', 'handoverNotes', 'handoverConfirmedAt', 'startedAt', 'startedAtMs', 'completedAt', 'completedAtMs', 'actualDurationMinutes', 'razorpayOrderId', 'razorpayPaymentId', 'receiptNumber', 'rideSubtotalInr', 'platformFeeInr', 'gstInr', 'platformCommissionInr', 'paidAt', 'refundReason', 'refundRequestedAt', 'acceptedAt', 'driverArrivingAt', 'arrivedAt', 'cancelledAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.bookingId)
+        && isStringBetween(data.bookingReference, 4, 32)
+        && isValidId(data.customerId)
+        && (!('assignedDriverId' in data) || isValidId(data.assignedDriverId))
+        && (!('assignedDriverName' in data) || isStringBetween(data.assignedDriverName, 1, 100))
+        && isValidId(data.vehicleId)
+        && isStringBetween(data.vehicleSummary, 2, 120)
+        && (!('vehicleTransmission' in data) || data.vehicleTransmission in ['manual', 'automatic'])
+        && data.bookingType in ['hourly', 'one_way', 'round_trip', 'half_day', 'full_day', 'scheduled']
+        && isStringBetween(data.city, 2, 64)
+        && isStringBetween(data.pickupAddress, 4, 300)
+        && (!('pickupArea' in data) || isStringBetween(data.pickupArea, 0, 80))
+        && (!('pickupLat' in data) || (data.pickupLat is number && data.pickupLat >= -90 && data.pickupLat <= 90))
+        && (!('pickupLng' in data) || (data.pickupLng is number && data.pickupLng >= -180 && data.pickupLng <= 180))
+        && (!('destinationAddress' in data) || isStringBetween(data.destinationAddress, 0, 300))
+        && (!('destinationLat' in data) || (data.destinationLat is number && data.destinationLat >= -90 && data.destinationLat <= 90))
+        && (!('destinationLng' in data) || (data.destinationLng is number && data.destinationLng >= -180 && data.destinationLng <= 180))
+        && isStringBetween(data.bookingDate, 8, 20)
+        && isStringBetween(data.pickupTime, 4, 16)
+        && data.estimatedDurationHours is number && data.estimatedDurationHours >= 1 && data.estimatedDurationHours <= 24
+        && data.estimatedFare is number && data.estimatedFare >= 0 && data.estimatedFare <= 100000
+        && (!('driverEstimatedEarnings' in data) || (data.driverEstimatedEarnings is number && data.driverEstimatedEarnings >= 0 && data.driverEstimatedEarnings <= 100000))
+        && (!('finalFare' in data) || (data.finalFare is number && data.finalFare >= 0 && data.finalFare <= 100000))
+        && (!('driverFinalEarnings' in data) || (data.driverFinalEarnings is number && data.driverFinalEarnings >= 0 && data.driverFinalEarnings <= 100000))
+        && data.bookingStatus in ['requested', 'matching', 'accepted', 'driver_arriving', 'arrived', 'in_progress', 'completed', 'cancelled', 'expired', 'rejected', 'payment_pending', 'payment_completed', 'payment_failed', 'refund_pending', 'refunded']
+        && data.paymentStatus in ['pending', 'order_created', 'paid', 'failed', 'refund_pending', 'refunded']
+        && (!('matchingExpiresAtMs' in data) || data.matchingExpiresAtMs is number)
+        && (!('specialInstructions' in data) || isStringBetween(data.specialInstructions, 0, 300))
+        && (!('cancellationReason' in data) || isStringBetween(data.cancellationReason, 0, 300))
+        && (!('cancellationFeeInr' in data) || (data.cancellationFeeInr is number && data.cancellationFeeInr >= 0 && data.cancellationFeeInr <= 10000))
+        && (!('driverEtaMinutes' in data) || (data.driverEtaMinutes is number && data.driverEtaMinutes >= 0 && data.driverEtaMinutes <= 600))
+        && (!('driverDistanceKm' in data) || (data.driverDistanceKm is number && data.driverDistanceKm >= 0 && data.driverDistanceKm <= 500))
+        && (!('lastLocationSyncAtMs' in data) || data.lastLocationSyncAtMs is number)
+        && (!('pickupOtpHash' in data) || isStringBetween(data.pickupOtpHash, 16, 128))
+        && (!('otpSalt' in data) || isStringBetween(data.otpSalt, 16, 128))
+        && (!('otpExpiresAtMs' in data) || data.otpExpiresAtMs is number)
+        && (!('otpChallengeSignature' in data) || isStringBetween(data.otpChallengeSignature, 16, 128))
+        && (!('otpAttempts' in data) || (data.otpAttempts is number && data.otpAttempts >= 0 && data.otpAttempts <= 10))
+        && (!('otpVerified' in data) || data.otpVerified is bool)
+        && (!('otpVerifiedAt' in data) || data.otpVerifiedAt is timestamp)
+        && (!('handoverConfirmedByDriver' in data) || data.handoverConfirmedByDriver is bool)
+        && (!('handoverConfirmedByCustomer' in data) || data.handoverConfirmedByCustomer is bool)
+        && (!('handoverChecklist' in data) || isValidHandoverChecklist(data.handoverChecklist))
+        && (!('handoverNotes' in data) || isStringBetween(data.handoverNotes, 0, 300))
+        && (!('handoverConfirmedAt' in data) || data.handoverConfirmedAt is timestamp)
+        && (!('startedAt' in data) || data.startedAt is timestamp)
+        && (!('startedAtMs' in data) || data.startedAtMs is number)
+        && (!('completedAt' in data) || data.completedAt is timestamp)
+        && (!('completedAtMs' in data) || data.completedAtMs is number)
+        && (!('actualDurationMinutes' in data) || (data.actualDurationMinutes is number && data.actualDurationMinutes >= 1 && data.actualDurationMinutes <= 2880))
+        && (!('razorpayOrderId' in data) || isStringBetween(data.razorpayOrderId, 4, 128))
+        && (!('razorpayPaymentId' in data) || isStringBetween(data.razorpayPaymentId, 4, 128))
+        && (!('receiptNumber' in data) || isStringBetween(data.receiptNumber, 4, 64))
+        && (!('rideSubtotalInr' in data) || (data.rideSubtotalInr is number && data.rideSubtotalInr >= 0 && data.rideSubtotalInr <= 100000))
+        && (!('platformFeeInr' in data) || (data.platformFeeInr is number && data.platformFeeInr >= 0 && data.platformFeeInr <= 50000))
+        && (!('gstInr' in data) || (data.gstInr is number && data.gstInr >= 0 && data.gstInr <= 50000))
+        && (!('platformCommissionInr' in data) || (data.platformCommissionInr is number && data.platformCommissionInr >= 0 && data.platformCommissionInr <= 50000))
+        && (!('paidAt' in data) || data.paidAt is timestamp)
+        && (!('refundReason' in data) || isStringBetween(data.refundReason, 0, 300))
+        && (!('refundRequestedAt' in data) || data.refundRequestedAt is timestamp)
+        && (!('preferredDriverId' in data) || isValidId(data.preferredDriverId))
+        && (!('preferredDriverName' in data) || isStringBetween(data.preferredDriverName, 1, 100))
+        && (!('acceptedAt' in data) || data.acceptedAt is timestamp)
+        && (!('driverArrivingAt' in data) || data.driverArrivingAt is timestamp)
+        && (!('arrivedAt' in data) || data.arrivedAt is timestamp)
+        && (!('cancelledAt' in data) || data.cancelledAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriverLocation(data) {
+      return data.keys().hasAll(['driverId', 'latitude', 'longitude', 'accuracy', 'sharingEnabled', 'updatedAt'])
+        && data.keys().hasOnly(['driverId', 'latitude', 'longitude', 'accuracy', 'heading', 'speed', 'sharingEnabled', 'activeBookingId', 'updatedAt'])
+        && isValidId(data.driverId)
+        && data.latitude is number && data.latitude >= -90 && data.latitude <= 90
+        && data.longitude is number && data.longitude >= -180 && data.longitude <= 180
+        && data.accuracy is number && data.accuracy >= 0 && data.accuracy <= 10000
+        && (!('heading' in data) || (data.heading is number && data.heading >= 0 && data.heading <= 360))
+        && (!('speed' in data) || (data.speed is number && data.speed >= 0 && data.speed <= 200))
+        && data.sharingEnabled is bool
+        && (!('activeBookingId' in data) || isValidId(data.activeBookingId))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookingRequest(data) {
+      return data.keys().hasAll(['requestId', 'bookingId', 'customerId', 'driverId', 'requestStatus', 'bookingReference', 'bookingType', 'pickupAddress', 'vehicleSummary', 'vehicleTransmission', 'bookingDate', 'pickupTime', 'estimatedDurationHours', 'estimatedFare', 'driverEstimatedEarnings', 'sentAt', 'expiresAtMs'])
+        && data.keys().hasOnly(['requestId', 'bookingId', 'customerId', 'driverId', 'requestStatus', 'bookingReference', 'bookingType', 'pickupAddress', 'pickupArea', 'destinationAddress', 'vehicleSummary', 'vehicleTransmission', 'bookingDate', 'pickupTime', 'estimatedDurationHours', 'estimatedFare', 'driverEstimatedEarnings', 'distanceKm', 'sentAt', 'expiresAtMs', 'respondedAt'])
+        && isValidId(data.requestId)
+        && isValidId(data.bookingId)
+        && isValidId(data.customerId)
+        && isValidId(data.driverId)
+        && data.requestStatus in ['pending', 'accepted', 'rejected', 'expired', 'cancelled']
+        && isStringBetween(data.bookingReference, 4, 32)
+        && data.bookingType in ['hourly', 'one_way', 'round_trip', 'half_day', 'full_day', 'scheduled']
+        && isStringBetween(data.pickupAddress, 4, 300)
+        && (!('pickupArea' in data) || isStringBetween(data.pickupArea, 0, 80))
+        && (!('destinationAddress' in data) || isStringBetween(data.destinationAddress, 0, 300))
+        && isStringBetween(data.vehicleSummary, 2, 120)
+        && data.vehicleTransmission in ['manual', 'automatic']
+        && isStringBetween(data.bookingDate, 8, 20)
+        && isStringBetween(data.pickupTime, 4, 16)
+        && data.estimatedDurationHours is number && data.estimatedDurationHours >= 1 && data.estimatedDurationHours <= 24
+        && data.estimatedFare is number && data.estimatedFare >= 0 && data.estimatedFare <= 100000
+        && data.driverEstimatedEarnings is number && data.driverEstimatedEarnings >= 0 && data.driverEstimatedEarnings <= 100000
+        && (!('distanceKm' in data) || (data.distanceKm is number && data.distanceKm >= 0 && data.distanceKm <= 200))
+        && data.sentAt is timestamp
+        && data.expiresAtMs is number
+        && (!('respondedAt' in data) || data.respondedAt is timestamp);
+    }
+
+    function isValidBookingEvent(data) {
+      return data.keys().hasAll(['eventId', 'bookingId', 'actorUid', 'actorRole', 'fromStatus', 'toStatus', 'createdAt'])
+        && data.keys().hasOnly(['eventId', 'bookingId', 'actorUid', 'actorRole', 'fromStatus', 'toStatus', 'note', 'createdAt'])
+        && isValidId(data.eventId)
+        && isValidId(data.bookingId)
+        && isValidId(data.actorUid)
+        && data.actorRole in ['customer', 'driver', 'admin', 'super_admin']
+        && isStringBetween(data.fromStatus, 2, 40)
+        && isStringBetween(data.toStatus, 2, 40)
+        && (!('note' in data) || isStringBetween(data.note, 0, 300))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPricingRule(data) {
+      return data.keys().hasAll(['ruleId', 'city', 'bookingType', 'label', 'baseFareInr', 'hourlyRateInr', 'includedHours', 'nightSurchargeInr', 'platformFeePercent', 'commissionPercent', 'gstPercent', 'cancellationFeeInr', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['ruleId', 'city', 'bookingType', 'label', 'baseFareInr', 'hourlyRateInr', 'includedHours', 'nightSurchargeInr', 'platformFeePercent', 'commissionPercent', 'gstPercent', 'cancellationFeeInr', 'active', 'updatedAt'])
+        && isValidId(data.ruleId)
+        && isStringBetween(data.city, 2, 64)
+        && data.bookingType in ['hourly', 'one_way', 'round_trip', 'half_day', 'full_day', 'scheduled']
+        && isStringBetween(data.label, 2, 80)
+        && data.baseFareInr is number && data.baseFareInr >= 0
+        && data.hourlyRateInr is number && data.hourlyRateInr >= 0
+        && data.includedHours is number && data.includedHours >= 1 && data.includedHours <= 24
+        && data.nightSurchargeInr is number && data.nightSurchargeInr >= 0
+        && data.platformFeePercent is number && data.platformFeePercent >= 0 && data.platformFeePercent <= 40
+        && data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 50
+        && data.gstPercent is number && data.gstPercent >= 0 && data.gstPercent <= 28
+        && data.cancellationFeeInr is number && data.cancellationFeeInr >= 0
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidServiceArea(data) {
+      return data.keys().hasAll(['areaId', 'city', 'state', 'zoneName', 'centerLat', 'centerLng', 'radiusKm', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['areaId', 'city', 'state', 'zoneName', 'centerLat', 'centerLng', 'radiusKm', 'active', 'updatedAt'])
+        && isValidId(data.areaId)
+        && isStringBetween(data.city, 2, 64)
+        && isStringBetween(data.state, 2, 64)
+        && isStringBetween(data.zoneName, 2, 80)
+        && data.centerLat is number && data.centerLat >= -90 && data.centerLat <= 90
+        && data.centerLng is number && data.centerLng >= -180 && data.centerLng <= 180
+        && data.radiusKm is number && data.radiusKm >= 1 && data.radiusKm <= 100
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['notificationId', 'userId', 'title', 'body', 'read', 'createdAt'])
+        && data.keys().hasOnly(['notificationId', 'userId', 'title', 'body', 'read', 'bookingId', 'createdAt'])
+        && isValidId(data.notificationId)
+        && isValidId(data.userId)
+        && isStringBetween(data.title, 1, 120)
+        && isStringBetween(data.body, 1, 400)
+        && data.read is bool
+        && (!('bookingId' in data) || isValidId(data.bookingId))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.keys().hasAll(['logId', 'actorUid', 'actorEmail', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['logId', 'actorUid', 'actorEmail', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt'])
+        && isValidId(data.logId)
+        && isValidId(data.actorUid)
+        && isStringBetween(data.actorEmail, 3, 160)
+        && isStringBetween(data.action, 2, 80)
+        && isStringBetween(data.targetCollection, 2, 64)
+        && isValidId(data.targetId)
+        && isStringBetween(data.summary, 2, 300)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEmergencyIncident(data) {
+      return data.keys().hasAll(['incidentId', 'reporterUid', 'reporterName', 'reporterRole', 'incidentType', 'severity', 'description', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['incidentId', 'bookingId', 'bookingReference', 'reporterUid', 'reporterName', 'reporterRole', 'customerId', 'driverId', 'incidentType', 'severity', 'description', 'latitude', 'longitude', 'status', 'adminNotes', 'resolvedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.incidentId)
+        && (!('bookingId' in data) || isValidId(data.bookingId))
+        && (!('bookingReference' in data) || isStringBetween(data.bookingReference, 4, 32))
+        && isValidId(data.reporterUid)
+        && isStringBetween(data.reporterName, 2, 100)
+        && data.reporterRole in ['customer', 'driver', 'admin', 'super_admin']
+        && (!('customerId' in data) || isValidId(data.customerId))
+        && (!('driverId' in data) || isValidId(data.driverId))
+        && data.incidentType in ['sos', 'safety_incident', 'breakdown']
+        && data.severity in ['critical', 'high', 'medium']
+        && isStringBetween(data.description, 2, 500)
+        && (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90))
+        && (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180))
+        && data.status in ['open', 'acknowledged', 'resolved']
+        && (!('adminNotes' in data) || isStringBetween(data.adminNotes, 0, 400))
+        && (!('resolvedBy' in data) || isValidId(data.resolvedBy))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll(['ticketId', 'userId', 'userName', 'userRole', 'category', 'subject', 'description', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ticketId', 'userId', 'userName', 'userRole', 'bookingId', 'bookingReference', 'category', 'subject', 'description', 'status', 'adminResolution', 'resolvedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.ticketId)
+        && isValidId(data.userId)
+        && isStringBetween(data.userName, 2, 100)
+        && data.userRole in ['customer', 'driver', 'admin', 'super_admin']
+        && (!('bookingId' in data) || isValidId(data.bookingId))
+        && (!('bookingReference' in data) || isStringBetween(data.bookingReference, 4, 32))
+        && data.category in ['safety', 'handover', 'fare', 'driver_conduct', 'app_issue', 'other']
+        && isStringBetween(data.subject, 3, 120)
+        && isStringBetween(data.description, 5, 600)
+        && data.status in ['open', 'in_review', 'resolved']
+        && (!('adminResolution' in data) || isStringBetween(data.adminResolution, 0, 400))
+        && (!('resolvedBy' in data) || isValidId(data.resolvedBy))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['paymentId', 'bookingId', 'bookingReference', 'customerId', 'amount', 'rideSubtotalInr', 'platformFeeInr', 'gstInr', 'platformCommissionInr', 'driverNetEarningsInr', 'currency', 'paymentGateway', 'gatewayOrderId', 'paymentStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['paymentId', 'bookingId', 'bookingReference', 'customerId', 'driverId', 'amount', 'rideSubtotalInr', 'platformFeeInr', 'gstInr', 'platformCommissionInr', 'driverNetEarningsInr', 'currency', 'paymentGateway', 'gatewayOrderId', 'gatewayPaymentId', 'gatewaySignature', 'serverProof', 'receiptNumber', 'paymentMethod', 'paymentStatus', 'refundStatus', 'paidAtMs', 'createdAt', 'updatedAt'])
+        && isValidId(data.paymentId)
+        && isValidId(data.bookingId)
+        && isStringBetween(data.bookingReference, 4, 32)
+        && isValidId(data.customerId)
+        && (!('driverId' in data) || isStringBetween(data.driverId, 0, 128))
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000
+        && data.rideSubtotalInr is number && data.rideSubtotalInr >= 0 && data.rideSubtotalInr <= 100000
+        && data.platformFeeInr is number && data.platformFeeInr >= 0 && data.platformFeeInr <= 50000
+        && data.gstInr is number && data.gstInr >= 0 && data.gstInr <= 50000
+        && data.platformCommissionInr is number && data.platformCommissionInr >= 0 && data.platformCommissionInr <= 50000
+        && data.driverNetEarningsInr is number && data.driverNetEarningsInr >= 0 && data.driverNetEarningsInr <= 100000
+        && data.currency == 'INR'
+        && data.paymentGateway == 'razorpay'
+        && isStringBetween(data.gatewayOrderId, 4, 128)
+        && (!('gatewayPaymentId' in data) || isStringBetween(data.gatewayPaymentId, 0, 128))
+        && (!('gatewaySignature' in data) || isStringBetween(data.gatewaySignature, 0, 256))
+        && (!('serverProof' in data) || isStringBetween(data.serverProof, 0, 128))
+        && (!('receiptNumber' in data) || isStringBetween(data.receiptNumber, 0, 64))
+        && (!('paymentMethod' in data) || data.paymentMethod in ['upi', 'card', 'netbanking', 'wallet', 'other'])
+        && data.paymentStatus in ['created', 'authorized', 'captured', 'failed', 'refund_pending', 'refunded']
+        && (!('refundStatus' in data) || data.refundStatus in ['none', 'requested', 'processed', 'rejected'])
+        && (!('paidAtMs' in data) || data.paidAtMs is number)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriverEarning(data) {
+      return data.keys().hasAll(['earningId', 'driverId', 'bookingId', 'bookingReference', 'grossFare', 'rideSubtotalInr', 'platformCommission', 'deductions', 'netEarnings', 'earningStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['earningId', 'driverId', 'bookingId', 'bookingReference', 'grossFare', 'rideSubtotalInr', 'platformCommission', 'deductions', 'netEarnings', 'earningStatus', 'payoutId', 'earnedAtMs', 'createdAt', 'updatedAt'])
+        && isValidId(data.earningId)
+        && isValidId(data.driverId)
+        && isValidId(data.bookingId)
+        && isStringBetween(data.bookingReference, 4, 32)
+        && data.grossFare is number && data.grossFare >= 0 && data.grossFare <= 100000
+        && data.rideSubtotalInr is number && data.rideSubtotalInr >= 0 && data.rideSubtotalInr <= 100000
+        && data.platformCommission is number && data.platformCommission >= 0 && data.platformCommission <= 50000
+        && data.deductions is number && data.deductions >= 0 && data.deductions <= 50000
+        && data.netEarnings is number && data.netEarnings >= 0 && data.netEarnings <= 100000
+        && data.earningStatus in ['pending', 'available', 'paid_out']
+        && (!('payoutId' in data) || isValidId(data.payoutId))
+        && (!('earnedAtMs' in data) || data.earnedAtMs is number)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayout(data) {
+      return data.keys().hasAll(['payoutId', 'driverId', 'driverName', 'amount', 'payoutMethod', 'accountHint', 'payoutStatus', 'earningIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['payoutId', 'driverId', 'driverName', 'amount', 'payoutMethod', 'accountHint', 'payoutStatus', 'transactionReference', 'rejectionReason', 'reviewedBy', 'earningIds', 'createdAt', 'updatedAt', 'processedAt'])
+        && isValidId(data.payoutId)
+        && isValidId(data.driverId)
+        && isStringBetween(data.driverName, 2, 100)
+        && data.amount is number && data.amount >= 100 && data.amount <= 500000
+        && data.payoutMethod in ['upi', 'bank_transfer']
+        && isStringBetween(data.accountHint, 3, 120)
+        && data.payoutStatus in ['requested', 'approved', 'processed', 'rejected']
+        && (!('transactionReference' in data) || isStringBetween(data.transactionReference, 0, 120))
+        && (!('rejectionReason' in data) || isStringBetween(data.rejectionReason, 0, 300))
+        && (!('reviewedBy' in data) || isValidId(data.reviewedBy))
+        && data.earningIds is list && data.earningIds.size() >= 1 && data.earningIds.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('processedAt' in data) || data.processedAt is timestamp);
+    }
+
+    function isValidRefund(data) {
+      return data.keys().hasAll(['refundId', 'bookingId', 'bookingReference', 'paymentId', 'customerId', 'amount', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['refundId', 'bookingId', 'bookingReference', 'paymentId', 'customerId', 'amount', 'reason', 'status', 'gatewayRefundId', 'adminNotes', 'reviewedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.refundId)
+        && isValidId(data.bookingId)
+        && isStringBetween(data.bookingReference, 4, 32)
+        && isValidId(data.paymentId)
+        && isValidId(data.customerId)
+        && data.amount is number && data.amount >= 1 && data.amount <= 100000
+        && isStringBetween(data.reason, 3, 300)
+        && data.status in ['requested', 'approved', 'processed', 'rejected']
+        && (!('gatewayRefundId' in data) || isStringBetween(data.gatewayRefundId, 0, 128))
+        && (!('adminNotes' in data) || isStringBetween(data.adminNotes, 0, 300))
+        && (!('reviewedBy' in data) || isValidId(data.reviewedBy))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFavoriteDriver(data) {
+      return data.keys().hasAll(['favoriteId', 'customerId', 'driverId', 'driverName', 'experienceYears', 'averageRating', 'totalTrips', 'serviceAreas', 'transmissionCapabilities', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['favoriteId', 'customerId', 'driverId', 'driverName', 'experienceYears', 'averageRating', 'totalTrips', 'serviceAreas', 'transmissionCapabilities', 'note', 'createdAt', 'updatedAt'])
+        && isValidId(data.favoriteId)
+        && isValidId(data.customerId)
+        && isValidId(data.driverId)
+        && data.favoriteId == (data.customerId + '_' + data.driverId)
+        && isStringBetween(data.driverName, 2, 100)
+        && data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 60
+        && data.averageRating is number && data.averageRating >= 0 && data.averageRating <= 5
+        && data.totalTrips is number && data.totalTrips >= 0
+        && data.serviceAreas is list && data.serviceAreas.size() >= 1 && data.serviceAreas.size() <= 15 && isStringBetween(data.serviceAreas[0], 2, 64)
+        && data.transmissionCapabilities is list && data.transmissionCapabilities.size() >= 1 && data.transmissionCapabilities.size() <= 2 && data.transmissionCapabilities.hasOnly(['manual', 'automatic'])
+        && (!('note' in data) || isStringBetween(data.note, 0, 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriverCircleMember(data) {
+      return data.keys().hasAll(['memberId', 'customerId', 'driverId', 'driverName', 'circleLabel', 'priorityOrder', 'experienceYears', 'averageRating', 'serviceAreas', 'transmissionCapabilities', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['memberId', 'customerId', 'driverId', 'driverName', 'circleLabel', 'priorityOrder', 'experienceYears', 'averageRating', 'serviceAreas', 'transmissionCapabilities', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.memberId)
+        && isValidId(data.customerId)
+        && isValidId(data.driverId)
+        && data.memberId == (data.customerId + '_' + data.driverId)
+        && isStringBetween(data.driverName, 2, 100)
+        && data.circleLabel in ['Family', 'Office', 'Airport', 'General']
+        && data.priorityOrder is number && data.priorityOrder >= 1 && data.priorityOrder <= 100
+        && data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 60
+        && data.averageRating is number && data.averageRating >= 0 && data.averageRating <= 5
+        && data.serviceAreas is list && data.serviceAreas.size() >= 1 && data.serviceAreas.size() <= 15 && isStringBetween(data.serviceAreas[0], 2, 64)
+        && data.transmissionCapabilities is list && data.transmissionCapabilities.size() >= 1 && data.transmissionCapabilities.size() <= 2 && data.transmissionCapabilities.hasOnly(['manual', 'automatic'])
+        && (!('notes' in data) || isStringBetween(data.notes, 0, 240))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['reviewId', 'bookingId', 'bookingReference', 'customerId', 'customerName', 'driverId', 'driverName', 'rating', 'comment', 'tags', 'status', 'reported', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['reviewId', 'bookingId', 'bookingReference', 'customerId', 'customerName', 'driverId', 'driverName', 'rating', 'comment', 'tags', 'status', 'reported', 'reportReason', 'reportedBy', 'adminNotes', 'moderatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.reviewId)
+        && isValidId(data.bookingId)
+        && isStringBetween(data.bookingReference, 4, 32)
+        && isValidId(data.customerId)
+        && isStringBetween(data.customerName, 2, 100)
+        && isValidId(data.driverId)
+        && isStringBetween(data.driverName, 2, 100)
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && isStringBetween(data.comment, 3, 500)
+        && data.tags is list && data.tags.size() <= 6 && (data.tags.size() == 0 || isStringBetween(data.tags[0], 2, 32))
+        && data.status in ['published', 'hidden']
+        && data.reported is bool
+        && (!('reportReason' in data) || isStringBetween(data.reportReason, 0, 300))
+        && (!('reportedBy' in data) || isValidId(data.reportedBy))
+        && (!('adminNotes' in data) || isStringBetween(data.adminNotes, 0, 300))
+        && (!('moderatedBy' in data) || isValidId(data.moderatedBy))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPromotionalCampaign(data) {
+      return data.keys().hasAll(['campaignId', 'code', 'title', 'description', 'discountPercent', 'maxDiscountInr', 'minBookingInr', 'active', 'validUntil', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['campaignId', 'code', 'title', 'description', 'discountPercent', 'maxDiscountInr', 'minBookingInr', 'active', 'validUntil', 'createdAt', 'updatedAt'])
+        && isValidId(data.campaignId)
+        && isStringBetween(data.code, 3, 24)
+        && data.code.matches('^[A-Z0-9_-]+$')
+        && isStringBetween(data.title, 3, 80)
+        && isStringBetween(data.description, 5, 240)
+        && data.discountPercent is number && data.discountPercent >= 1 && data.discountPercent <= 60
+        && data.maxDiscountInr is number && data.maxDiscountInr >= 10 && data.maxDiscountInr <= 5000
+        && data.minBookingInr is number && data.minBookingInr >= 0 && data.minBookingInr <= 20000
+        && data.active is bool
+        && isStringBetween(data.validUntil, 8, 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSystemSettings(data) {
+      return data.keys().hasAll(['settingId', 'defaultCity', 'matchingWindowMinutes', 'autoDispatchRadiusKm', 'supportHelpline', 'allowNewRegistrations', 'maintenanceNotice', 'updatedAt'])
+        && data.keys().hasOnly(['settingId', 'defaultCity', 'matchingWindowMinutes', 'autoDispatchRadiusKm', 'supportHelpline', 'allowNewRegistrations', 'maintenanceNotice', 'updatedBy', 'updatedAt'])
+        && data.settingId == 'platform'
+        && isStringBetween(data.defaultCity, 2, 64)
+        && data.matchingWindowMinutes is number && data.matchingWindowMinutes >= 1 && data.matchingWindowMinutes <= 60
+        && data.autoDispatchRadiusKm is number && data.autoDispatchRadiusKm >= 2 && data.autoDispatchRadiusKm <= 50
+        && isStringBetween(data.supportHelpline, 6, 32)
+        && data.allowNewRegistrations is bool
+        && isStringBetween(data.maintenanceNotice, 0, 300)
+        && (!('updatedBy' in data) || isValidId(data.updatedBy))
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTION RULES
+    // =========================================================================
+
+    // Connectivity probe
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // Trusted Admin Allowlist
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // Core Users + Split PII Subcollection
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
+
+      allow create: if isVerifiedIdentity()
+        && isValidId(uid)
+        && isValidUser(incoming())
+        && (
+          isAdmin() ||
+          (
+            isOwner(uid)
+            && incoming().uid == request.auth.uid
+            && incoming().role in ['customer', 'driver']
+            && incoming().accountStatus in ['active', 'pending_verification']
+          )
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedIdentity()
+        && isValidId(uid)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(uid)
+            && incoming().role == existing().role
+            && incoming().accountStatus == existing().accountStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'city', 'profileImage', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(uid);
+
+      match /private/{contactId} {
+        allow get: if isValidId(uid) && isValidId(contactId) && (isOwner(uid) || isAdmin());
+        allow list: if isOwner(uid) || isAdmin();
+        allow create: if isVerifiedIdentity()
+          && isValidId(uid) && isValidId(contactId)
+          && isValidUserPrivateContact(incoming())
+          && (isOwner(uid) || isAdmin())
+          && incoming().uid == uid
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedIdentity()
+          && isValidId(uid) && isValidId(contactId)
+          && isValidUserPrivateContact(incoming())
+          && (isOwner(uid) || isAdmin())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['phoneNumber', 'email', 'emergencyContactName', 'emergencyContactPhone', 'updatedAt']);
+        allow delete: if isAdmin() && isValidId(uid) && isValidId(contactId);
+      }
+    }
+
+    // Customers
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId) && (isOwner(customerId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
+
+      allow create: if isVerifiedIdentity()
+        && isValidId(customerId)
+        && isValidCustomer(incoming())
+        && (isOwner(customerId) || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedIdentity()
+        && isValidId(customerId)
+        && isValidCustomer(incoming())
+        && (isOwner(customerId) || isAdmin())
+        && incoming().customerId == existing().customerId
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'city', 'defaultAddress', 'savedAddresses', 'updatedAt'])
+        );
+
+      allow delete: if isAdmin() && isValidId(customerId);
+    }
+
+    // Customer Vehicles
+    match /customer_vehicles/{vehicleId} {
+      allow get: if isValidId(vehicleId) && (isAdmin() || (resource != null && isOwner(existing().customerId)));
+      allow list: if isAdmin() || (isSignedIn() && existing().customerId == request.auth.uid);
+
+      allow create: if isVerifiedIdentity()
+        && isValidId(vehicleId)
+        && isValidCustomerVehicle(incoming())
+        && incoming().vehicleId == vehicleId
+        && (incoming().customerId == request.auth.uid || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedIdentity()
+        && isValidId(vehicleId)
+        && isValidCustomerVehicle(incoming())
+        && incoming().vehicleId == existing().vehicleId
+        && incoming().customerId == existing().customerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(existing().customerId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['vehicleType', 'brand', 'model', 'registrationNumber', 'transmissionType', 'fuelType', 'nickname', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedIdentity()
+        && isValidId(vehicleId)
+        && (isOwner(existing().customerId) || isAdmin());
+    }
+
+    // Drivers (Public Profile + Split Private Info)
+    match /drivers/{driverId} {
+      allow get: if isValidId(driverId) && isSignedIn() && (
+        isOwner(driverId) ||
+        isAdmin() ||
+        (resource != null && existing().verificationStatus == 'verified')
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && (
+          existing().verificationStatus == 'verified' ||
+          existing().uid == request.auth.uid
+        )
+      );
+
+      allow create: if isVerifiedIdentity()
+        && isValidId(driverId)
+        && isValidDriver(incoming())
+        && (
+          isAdmin() ||
+          (
+            isOwner(driverId)
+            && incoming().verificationStatus == 'pending'
+            && incoming().availabilityStatus == 'offline'
+            && incoming().averageRating == 0
+            && incoming().totalTrips == 0
+          )
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedIdentity()
+        && isValidId(driverId)
+        && isValidDriver(incoming())
+        && incoming().driverId == existing().driverId
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(driverId)
+            && incoming().averageRating == existing().averageRating
+            && (
+              (
+                incoming().totalTrips == existing().totalTrips
+                && (
+                  (
+                    incoming().verificationStatus == existing().verificationStatus
+                    && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'profileImage', 'experienceYears', 'languages', 'serviceAreas', 'transmissionCapabilities', 'city', 'updatedAt'])
+                    && incoming().availabilityStatus == existing().availabilityStatus
+                  ) ||
+                  (
+                    incoming().diff(existing()).affectedKeys().hasOnly(['availabilityStatus', 'updatedAt'])
+                    && incoming().verificationStatus == existing().verificationStatus
+                    && existing().verificationStatus == 'verified'
+                    && incoming().availabilityStatus in ['online', 'offline', 'busy']
+                  ) ||
+                  (
+                    incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'updatedAt'])
+                    && existing().verificationStatus in ['pending', 'rejected']
+                    && incoming().verificationStatus == 'under_review'
+                    && incoming().availabilityStatus == 'offline'
+                  )
+                )
+              ) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['availabilityStatus', 'totalTrips', 'updatedAt'])
+                && incoming().verificationStatus == existing().verificationStatus
+                && existing().verificationStatus == 'verified'
+                && existing().availabilityStatus == 'busy'
+                && incoming().availabilityStatus == 'online'
+                && incoming().totalTrips == existing().totalTrips + 1
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(driverId);
+
+      match /private/{infoId} {
+        allow get: if isValidId(driverId) && isValidId(infoId) && (isOwner(driverId) || isAdmin());
+        allow list: if isOwner(driverId) || isAdmin();
+        allow create: if isVerifiedIdentity()
+          && isValidId(driverId) && isValidId(infoId)
+          && isValidDriverPrivateInfo(incoming())
+          && (isOwner(driverId) || isAdmin())
+          && incoming().driverId == driverId
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedIdentity()
+          && isValidId(driverId) && isValidId(infoId)
+          && isValidDriverPrivateInfo(incoming())
+          && (isOwner(driverId) || isAdmin())
+          && incoming().driverId == existing().driverId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['phoneNumber', 'email', 'licenceNumber', 'licenceExpiry', 'aadhaarLast4', 'documentsReady', 'updatedAt']);
+        allow delete: if isAdmin() && isValidId(driverId) && isValidId(infoId);
+      }
+    }
+
+    // Driver Documents (strictly private to owning driver and admins)
+    match /driver_documents/{documentId} {
+      allow get: if isValidId(documentId) && (isAdmin() || (resource != null && isOwner(existing().driverId)));
+      allow list: if isAdmin() || (isSignedIn() && existing().driverId == request.auth.uid);
+      allow create: if isVerifiedIdentity()
+        && isValidId(documentId)
+        && isValidDriverDocument(incoming())
+        && incoming().documentId == documentId
+        && (incoming().driverId == request.auth.uid || isAdmin())
+        && incoming().verificationStatus == 'pending'
+        && incoming().uploadedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(documentId)
+        && isValidDriverDocument(incoming())
+        && incoming().documentId == existing().documentId
+        && incoming().driverId == existing().driverId;
+      allow delete: if isVerifiedIdentity()
+        && isValidId(documentId)
+        && (
+          isAdmin() ||
+          (isOwner(existing().driverId) && existing().verificationStatus in ['pending', 'rejected'])
+        );
+    }
+
+    // Bookings + Events Subcollection
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isSignedIn() && (
+        isAdmin() ||
+        (resource != null && (existing().customerId == request.auth.uid || existing().assignedDriverId == request.auth.uid))
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && (
+          existing().customerId == request.auth.uid ||
+          existing().assignedDriverId == request.auth.uid
+        )
+      );
+
+      allow create: if isVerifiedIdentity()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().bookingId == bookingId
+        && (incoming().customerId == request.auth.uid || isAdmin())
+        && exists(/databases/$(database)/documents/customer_vehicles/$(incoming().vehicleId))
+        && get(/databases/$(database)/documents/customer_vehicles/$(incoming().vehicleId)).data.customerId == incoming().customerId
+        && incoming().bookingStatus in ['requested', 'matching']
+        && incoming().paymentStatus == 'pending'
+        && !('assignedDriverId' in incoming())
+        && !('finalFare' in incoming())
+        && !('otpVerified' in incoming())
+        && !('startedAt' in incoming())
+        && !('completedAt' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedIdentity()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().bookingId == existing().bookingId
+        && incoming().customerId == existing().customerId
+        && incoming().vehicleId == existing().vehicleId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            !isTerminalBookingStatus(existing().bookingStatus)
+            && isOwner(existing().customerId)
+            && existing().bookingStatus in ['requested', 'matching', 'accepted']
+            && incoming().bookingStatus == 'cancelled'
+            && incoming().paymentStatus == existing().paymentStatus
+            && incoming().estimatedFare == existing().estimatedFare
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'cancellationReason', 'cancellationFeeInr', 'cancelledAt', 'updatedAt'])
+          ) ||
+          (
+            isOwner(existing().customerId)
+            && existing().bookingStatus in ['requested', 'matching']
+            && incoming().bookingStatus in ['matching', 'expired']
+            && !('assignedDriverId' in incoming())
+            && incoming().paymentStatus == existing().paymentStatus
+            && incoming().estimatedFare == existing().estimatedFare
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'matchingExpiresAtMs', 'updatedAt'])
+          ) ||
+          (
+            isOwner(existing().customerId)
+            && existing().bookingStatus in ['accepted', 'driver_arriving', 'arrived']
+            && incoming().bookingStatus == existing().bookingStatus
+            && incoming().paymentStatus == existing().paymentStatus
+            && incoming().estimatedFare == existing().estimatedFare
+            && incoming().otpAttempts == 0
+            && incoming().otpVerified == false
+            && incoming().diff(existing()).affectedKeys().hasOnly(['pickupOtpHash', 'otpSalt', 'otpExpiresAtMs', 'otpChallengeSignature', 'otpAttempts', 'otpVerified', 'updatedAt'])
+          ) ||
+          (
+            isOwner(existing().customerId)
+            && existing().bookingStatus in ['arrived', 'in_progress']
+            && incoming().bookingStatus == existing().bookingStatus
+            && incoming().paymentStatus == existing().paymentStatus
+            && incoming().estimatedFare == existing().estimatedFare
+            && incoming().handoverConfirmedByCustomer == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['handoverConfirmedByCustomer', 'handoverChecklist', 'handoverNotes', 'handoverConfirmedAt', 'updatedAt'])
+          ) ||
+          (
+            isOwner(existing().customerId)
+            && existing().bookingStatus in ['completed', 'payment_pending', 'payment_failed']
+            && incoming().bookingStatus in ['payment_pending', 'payment_failed']
+            && incoming().paymentStatus in ['order_created', 'failed']
+            && incoming().estimatedFare == existing().estimatedFare
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'paymentStatus', 'razorpayOrderId', 'updatedAt'])
+          ) ||
+          (
+            isOwner(existing().customerId)
+            && existing().bookingStatus in ['completed', 'payment_pending', 'payment_failed']
+            && incoming().bookingStatus == 'payment_completed'
+            && incoming().paymentStatus == 'paid'
+            && incoming().estimatedFare == existing().estimatedFare
+            && existsAfter(/databases/$(database)/documents/payments/$(('pay_' + bookingId)))
+            && getAfter(/databases/$(database)/documents/payments/$(('pay_' + bookingId))).data.bookingId == bookingId
+            && getAfter(/databases/$(database)/documents/payments/$(('pay_' + bookingId))).data.customerId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/payments/$(('pay_' + bookingId))).data.paymentStatus == 'captured'
+            && getAfter(/databases/$(database)/documents/payments/$(('pay_' + bookingId))).data.amount == (('finalFare' in existing()) ? existing().finalFare : existing().estimatedFare)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'paymentStatus', 'razorpayOrderId', 'razorpayPaymentId', 'receiptNumber', 'rideSubtotalInr', 'platformFeeInr', 'gstInr', 'platformCommissionInr', 'paidAt', 'updatedAt'])
+          ) ||
+          (
+            isOwner(existing().customerId)
+            && existing().bookingStatus == 'payment_completed'
+            && incoming().bookingStatus == 'refund_pending'
+            && incoming().paymentStatus == 'refund_pending'
+            && incoming().estimatedFare == existing().estimatedFare
+            && existsAfter(/databases/$(database)/documents/refunds/$(('refund_' + bookingId)))
+            && getAfter(/databases/$(database)/documents/refunds/$(('refund_' + bookingId))).data.status == 'requested'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'paymentStatus', 'refundReason', 'refundRequestedAt', 'updatedAt'])
+          ) ||
+          (
+            exists(/databases/$(database)/documents/drivers/$(request.auth.uid))
+            && get(/databases/$(database)/documents/drivers/$(request.auth.uid)).data.verificationStatus == 'verified'
+            && existing().bookingStatus in ['requested', 'matching']
+            && !('assignedDriverId' in existing())
+            && incoming().bookingStatus == 'accepted'
+            && incoming().assignedDriverId == request.auth.uid
+            && incoming().paymentStatus == existing().paymentStatus
+            && incoming().estimatedFare == existing().estimatedFare
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'assignedDriverId', 'assignedDriverName', 'acceptedAt', 'updatedAt'])
+          ) ||
+          (
+            existing().assignedDriverId == request.auth.uid
+            && existing().bookingStatus == 'accepted'
+            && incoming().bookingStatus == 'matching'
+            && !('assignedDriverId' in incoming())
+            && !('assignedDriverName' in incoming())
+            && incoming().paymentStatus == existing().paymentStatus
+            && incoming().estimatedFare == existing().estimatedFare
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'assignedDriverId', 'assignedDriverName', 'cancellationReason', 'updatedAt'])
+          ) ||
+          (
+            exists(/databases/$(database)/documents/drivers/$(request.auth.uid))
+            && get(/databases/$(database)/documents/drivers/$(request.auth.uid)).data.verificationStatus == 'verified'
+            && existing().assignedDriverId == request.auth.uid
+            && incoming().assignedDriverId == existing().assignedDriverId
+            && incoming().paymentStatus == existing().paymentStatus
+            && incoming().estimatedFare == existing().estimatedFare
+            && (
+              (
+                existing().bookingStatus == 'accepted'
+                && incoming().bookingStatus == 'driver_arriving'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'driverArrivingAt', 'driverEtaMinutes', 'driverDistanceKm', 'lastLocationSyncAtMs', 'updatedAt'])
+              ) ||
+              (
+                existing().bookingStatus == 'driver_arriving'
+                && incoming().bookingStatus == 'arrived'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'arrivedAt', 'driverEtaMinutes', 'driverDistanceKm', 'lastLocationSyncAtMs', 'updatedAt'])
+              ) ||
+              (
+                existing().bookingStatus == 'arrived'
+                && incoming().bookingStatus == 'arrived'
+                && incoming().otpVerified == false
+                && incoming().otpAttempts == (('otpAttempts' in existing()) ? existing().otpAttempts + 1 : 1)
+                && incoming().otpAttempts <= 5
+                && incoming().diff(existing()).affectedKeys().hasOnly(['otpAttempts', 'updatedAt'])
+              ) ||
+              (
+                existing().bookingStatus == 'arrived'
+                && incoming().bookingStatus == 'in_progress'
+                && incoming().otpVerified == true
+                && incoming().handoverConfirmedByDriver == true
+                && ('pickupOtpHash' in existing())
+                && incoming().pickupOtpHash == existing().pickupOtpHash
+                && incoming().otpSalt == existing().otpSalt
+                && incoming().otpChallengeSignature == existing().otpChallengeSignature
+                && incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'otpVerified', 'otpVerifiedAt', 'handoverConfirmedByDriver', 'handoverChecklist', 'handoverNotes', 'handoverConfirmedAt', 'startedAt', 'startedAtMs', 'updatedAt'])
+              ) ||
+              (
+                existing().bookingStatus == 'in_progress'
+                && incoming().bookingStatus == 'completed'
+                && incoming().finalFare is number
+                && incoming().actualDurationMinutes is number
+                && incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'completedAt', 'completedAtMs', 'actualDurationMinutes', 'finalFare', 'driverFinalEarnings', 'rideSubtotalInr', 'platformFeeInr', 'gstInr', 'platformCommissionInr', 'updatedAt'])
+              ) ||
+              (
+                existing().bookingStatus in ['accepted', 'driver_arriving', 'arrived', 'in_progress']
+                && incoming().bookingStatus == existing().bookingStatus
+                && incoming().diff(existing()).affectedKeys().hasOnly(['driverEtaMinutes', 'driverDistanceKm', 'lastLocationSyncAtMs', 'updatedAt'])
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(bookingId);
+
+      match /private/{privateId} {
+        allow get, list: if isValidId(bookingId) && isSignedIn() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/bookings/$(bookingId)).data.customerId == request.auth.uid
+        );
+        allow create, update: if isVerifiedIdentity()
+          && isValidId(bookingId)
+          && isValidId(privateId)
+          && isValidBookingOtpPrivate(incoming())
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            get(/databases/$(database)/documents/bookings/$(bookingId)).data.customerId == request.auth.uid
+          );
+        allow delete: if isAdmin() && isValidId(bookingId) && isValidId(privateId);
+      }
+
+      match /events/{eventId} {
+        allow get, list: if isValidId(bookingId) && isSignedIn() && (
+          get(/databases/$(database)/documents/bookings/$(bookingId)).data.customerId == request.auth.uid ||
+          get(/databases/$(database)/documents/bookings/$(bookingId)).data.assignedDriverId == request.auth.uid ||
+          isAdmin()
+        );
+        allow create: if isVerifiedIdentity()
+          && isValidId(bookingId)
+          && isValidId(eventId)
+          && isValidBookingEvent(incoming())
+          && incoming().eventId == eventId
+          && incoming().bookingId == bookingId
+          && incoming().actorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && (
+            isAdmin() ||
+            get(/databases/$(database)/documents/bookings/$(bookingId)).data.customerId == request.auth.uid ||
+            get(/databases/$(database)/documents/bookings/$(bookingId)).data.assignedDriverId == request.auth.uid ||
+            exists(/databases/$(database)/documents/booking_requests/$(bookingId + '_' + request.auth.uid))
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    // Booking Requests (Driver Dispatch Offers)
+    match /booking_requests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (
+        isAdmin() ||
+        (resource != null && (existing().driverId == request.auth.uid || existing().customerId == request.auth.uid))
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && (
+          existing().driverId == request.auth.uid ||
+          existing().customerId == request.auth.uid
+        )
+      );
+      allow create: if isVerifiedIdentity()
+        && isValidId(requestId)
+        && isValidBookingRequest(incoming())
+        && incoming().requestId == requestId
+        && incoming().requestStatus == 'pending'
+        && incoming().sentAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().customerId == request.auth.uid
+            && exists(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+            && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.customerId == request.auth.uid
+            && exists(/databases/$(database)/documents/drivers/$(incoming().driverId))
+            && get(/databases/$(database)/documents/drivers/$(incoming().driverId)).data.verificationStatus == 'verified'
+          )
+        );
+      allow update: if isVerifiedIdentity()
+        && isValidId(requestId)
+        && isValidBookingRequest(incoming())
+        && incoming().requestId == existing().requestId
+        && incoming().bookingId == existing().bookingId
+        && incoming().customerId == existing().customerId
+        && incoming().driverId == existing().driverId
+        && incoming().sentAt == existing().sentAt
+        && (
+          isAdmin() ||
+          (
+            isOwner(existing().driverId)
+            && existing().requestStatus == 'pending'
+            && incoming().requestStatus in ['accepted', 'rejected', 'expired']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['requestStatus', 'respondedAt'])
+          ) ||
+          (
+            isOwner(existing().customerId)
+            && existing().requestStatus in ['pending', 'expired']
+            && incoming().requestStatus in ['pending', 'cancelled', 'expired']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['requestStatus', 'expiresAtMs', 'respondedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // Live Driver Locations (Restricted to owning driver, active assigned customer while sharing is enabled, or admin)
+    match /driver_locations/{driverId} {
+      allow get: if isValidId(driverId) && isSignedIn() && (
+        isOwner(driverId) ||
+        isAdmin() ||
+        (
+          resource != null &&
+          existing().sharingEnabled == true &&
+          'activeBookingId' in existing() &&
+          isValidId(existing().activeBookingId) &&
+          exists(/databases/$(database)/documents/bookings/$(existing().activeBookingId)) &&
+          get(/databases/$(database)/documents/bookings/$(existing().activeBookingId)).data.customerId == request.auth.uid &&
+          get(/databases/$(database)/documents/bookings/$(existing().activeBookingId)).data.assignedDriverId == driverId &&
+          get(/databases/$(database)/documents/bookings/$(existing().activeBookingId)).data.bookingStatus in ['accepted', 'driver_arriving', 'arrived', 'in_progress']
+        )
+      );
+      allow list: if isAdmin();
+      allow create, update: if isVerifiedIdentity()
+        && isValidId(driverId)
+        && isValidDriverLocation(incoming())
+        && incoming().driverId == driverId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(driverId) &&
+            exists(/databases/$(database)/documents/drivers/$(driverId)) &&
+            get(/databases/$(database)/documents/drivers/$(driverId)).data.verificationStatus == 'verified'
+          )
+        );
+      allow delete: if isValidId(driverId) && (isOwner(driverId) || isAdmin());
+    }
+
+    // Admin-Controlled Pricing Rules & Service Areas (Signed-in read, Admin write)
+    match /pricing_rules/{ruleId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(ruleId) && isValidPricingRule(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(ruleId);
+    }
+
+    match /service_areas/{areaId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(areaId) && isValidServiceArea(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(areaId);
+    }
+
+    // Financial & Ledger Collections
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSignedIn() && (
+        isAdmin() ||
+        (resource != null && (existing().customerId == request.auth.uid || existing().driverId == request.auth.uid))
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && (existing().customerId == request.auth.uid || existing().driverId == request.auth.uid)
+      );
+      allow create: if isAdmin() || (
+        isVerifiedIdentity()
+        && isValidId(paymentId)
+        && isValidPayment(incoming())
+        && incoming().paymentId == paymentId
+        && paymentId == ('pay_' + incoming().bookingId)
+        && incoming().customerId == request.auth.uid
+        && exists(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.customerId == request.auth.uid
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.bookingStatus in ['completed', 'payment_pending', 'payment_failed']
+        && incoming().amount == (('finalFare' in get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data) ? get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.finalFare : get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.estimatedFare)
+        && incoming().paymentStatus in ['created', 'captured', 'failed']
+        && (incoming().paymentStatus != 'captured' || (
+          'gatewayPaymentId' in incoming() && isStringBetween(incoming().gatewayPaymentId, 4, 128) &&
+          'serverProof' in incoming() && isStringBetween(incoming().serverProof, 32, 128)
+        ))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+      );
+      allow update: if isAdmin() || (
+        isVerifiedIdentity()
+        && isValidId(paymentId)
+        && isValidPayment(incoming())
+        && incoming().paymentId == existing().paymentId
+        && incoming().bookingId == existing().bookingId
+        && incoming().customerId == existing().customerId
+        && incoming().amount == existing().amount
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isOwner(existing().customerId)
+        && existing().paymentStatus in ['created', 'failed']
+        && incoming().paymentStatus in ['created', 'captured', 'failed']
+        && (incoming().paymentStatus != 'captured' || (
+          'gatewayPaymentId' in incoming() && isStringBetween(incoming().gatewayPaymentId, 4, 128) &&
+          'serverProof' in incoming() && isStringBetween(incoming().serverProof, 32, 128)
+        ))
+      );
+      allow delete: if isAdmin() && isValidId(paymentId);
+    }
+
+    match /driver_earnings/{earningId} {
+      allow get: if isValidId(earningId) && isSignedIn() && (isAdmin() || (resource != null && existing().driverId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().driverId == request.auth.uid);
+      allow create: if isAdmin() || (
+        isVerifiedIdentity()
+        && isValidId(earningId)
+        && isValidDriverEarning(incoming())
+        && incoming().earningId == earningId
+        && earningId == ('earn_' + incoming().bookingId)
+        && exists(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.customerId == request.auth.uid
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.assignedDriverId == incoming().driverId
+        && existsAfter(/databases/$(database)/documents/payments/$(('pay_' + incoming().bookingId)))
+        && getAfter(/databases/$(database)/documents/payments/$(('pay_' + incoming().bookingId))).data.paymentStatus == 'captured'
+        && incoming().earningStatus == 'available'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+      );
+      allow update, delete: if isAdmin();
+    }
+
+    match /payouts/{payoutId} {
+      allow get: if isValidId(payoutId) && isSignedIn() && (isAdmin() || (resource != null && existing().driverId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().driverId == request.auth.uid);
+      allow create: if isAdmin() || (
+        isVerifiedIdentity()
+        && isValidId(payoutId)
+        && isValidPayout(incoming())
+        && incoming().payoutId == payoutId
+        && incoming().driverId == request.auth.uid
+        && incoming().payoutStatus == 'requested'
+        && incoming().amount >= 100
+        && !('transactionReference' in incoming())
+        && !('rejectionReason' in incoming())
+        && !('reviewedBy' in incoming())
+        && !('processedAt' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+      );
+      allow update, delete: if isAdmin();
+    }
+
+    match /refunds/{refundId} {
+      allow get: if isValidId(refundId) && isSignedIn() && (isAdmin() || (resource != null && existing().customerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().customerId == request.auth.uid);
+      allow create: if isAdmin() || (
+        isVerifiedIdentity()
+        && isValidId(refundId)
+        && isValidRefund(incoming())
+        && incoming().refundId == refundId
+        && refundId == ('refund_' + incoming().bookingId)
+        && incoming().customerId == request.auth.uid
+        && incoming().status == 'requested'
+        && exists(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.customerId == request.auth.uid
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.bookingStatus == 'payment_completed'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+      );
+      allow update, delete: if isAdmin();
+    }
+
+    // Notifications
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().createdAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isVerifiedIdentity()
+            && 'bookingId' in incoming()
+            && exists(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+            && (
+              get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.customerId == request.auth.uid ||
+              get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.assignedDriverId == request.auth.uid ||
+              exists(/databases/$(database)/documents/booking_requests/$(incoming().bookingId + '_' + request.auth.uid))
+            )
+          )
+        );
+      allow update: if isVerifiedIdentity()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && isSignedIn()
+        && existing().userId == request.auth.uid
+        && incoming().notificationId == existing().notificationId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    // Admin Audit Logs (Append-only by verified Admin)
+    match /admin_audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidAdminAuditLog(incoming())
+        && incoming().logId == logId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Emergency Incidents & SOS Alerts
+    match /emergency_incidents/{incidentId} {
+      allow get: if isValidId(incidentId) && isSignedIn() && (
+        isAdmin() ||
+        (resource != null && (
+          existing().reporterUid == request.auth.uid ||
+          existing().customerId == request.auth.uid ||
+          existing().driverId == request.auth.uid
+        ))
+      );
+      allow list: if isAdmin() || (isSignedIn() && existing().reporterUid == request.auth.uid);
+
+      allow create: if isVerifiedIdentity()
+        && isValidId(incidentId)
+        && isValidEmergencyIncident(incoming())
+        && incoming().incidentId == incidentId
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (!('bookingId' in incoming()) || exists(/databases/$(database)/documents/bookings/$(incoming().bookingId)));
+
+      allow update: if isAdmin()
+        && isValidId(incidentId)
+        && isValidEmergencyIncident(incoming())
+        && incoming().incidentId == existing().incidentId
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(incidentId);
+    }
+
+    // Support & Safety Incident Tickets
+    match /support_tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && isSignedIn() && (
+        isAdmin() ||
+        (resource != null && existing().userId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isVerifiedIdentity()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && incoming().ticketId == ticketId
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (!('bookingId' in incoming()) || exists(/databases/$(database)/documents/bookings/$(incoming().bookingId)));
+
+      allow update: if isAdmin()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && incoming().ticketId == existing().ticketId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // Favourite Drivers (Strictly customer-owned, referencing verified driver profiles)
+    match /favorite_drivers/{favoriteId} {
+      allow get: if isValidId(favoriteId) && isSignedIn() && (
+        isAdmin() ||
+        (resource != null && existing().customerId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isSignedIn() && existing().customerId == request.auth.uid);
+
+      allow create: if isVerifiedIdentity()
+        && isValidId(favoriteId)
+        && isValidFavoriteDriver(incoming())
+        && (incoming().customerId == request.auth.uid || isAdmin())
+        && exists(/databases/$(database)/documents/drivers/$(incoming().driverId))
+        && get(/databases/$(database)/documents/drivers/$(incoming().driverId)).data.verificationStatus == 'verified'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedIdentity()
+        && isValidId(favoriteId)
+        && isValidFavoriteDriver(incoming())
+        && (isOwner(existing().customerId) || isAdmin())
+        && incoming().favoriteId == existing().favoriteId
+        && incoming().customerId == existing().customerId
+        && incoming().driverId == existing().driverId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedIdentity()
+        && isValidId(favoriteId)
+        && (isOwner(existing().customerId) || isAdmin());
+    }
+
+    // Customer Driver Circle
+    match /driver_circles/{memberId} {
+      allow get: if isValidId(memberId) && isSignedIn() && (
+        isAdmin() ||
+        (resource != null && existing().customerId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isSignedIn() && existing().customerId == request.auth.uid);
+
+      allow create: if isVerifiedIdentity()
+        && isValidId(memberId)
+        && isValidDriverCircleMember(incoming())
+        && (incoming().customerId == request.auth.uid || isAdmin())
+        && exists(/databases/$(database)/documents/drivers/$(incoming().driverId))
+        && get(/databases/$(database)/documents/drivers/$(incoming().driverId)).data.verificationStatus == 'verified'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedIdentity()
+        && isValidId(memberId)
+        && isValidDriverCircleMember(incoming())
+        && (isOwner(existing().customerId) || isAdmin())
+        && incoming().memberId == existing().memberId
+        && incoming().customerId == existing().customerId
+        && incoming().driverId == existing().driverId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedIdentity()
+        && isValidId(memberId)
+        && (isOwner(existing().customerId) || isAdmin());
+    }
+
+    // Ratings & Reviews (One deterministic review rev_<bookingId> per completed trip; reporting & admin moderation)
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && isSignedIn() && (
+        isAdmin() ||
+        (resource != null && (
+          existing().status == 'published' ||
+          existing().customerId == request.auth.uid ||
+          existing().driverId == request.auth.uid
+        ))
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && (
+          existing().status == 'published' ||
+          existing().customerId == request.auth.uid ||
+          existing().driverId == request.auth.uid
+        )
+      );
+
+      allow create: if isVerifiedIdentity()
+        && isValidId(reviewId)
+        && isValidReview(incoming())
+        && incoming().reviewId == reviewId
+        && reviewId == ('rev_' + incoming().bookingId)
+        && incoming().customerId == request.auth.uid
+        && incoming().status == 'published'
+        && incoming().reported == false
+        && !('moderatedBy' in incoming())
+        && !('adminNotes' in incoming())
+        && exists(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.customerId == request.auth.uid
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.assignedDriverId == incoming().driverId
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.bookingStatus in ['completed', 'payment_pending', 'payment_completed', 'payment_failed', 'refund_pending', 'refunded']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedIdentity()
+        && isValidId(reviewId)
+        && isValidReview(incoming())
+        && incoming().reviewId == existing().reviewId
+        && incoming().bookingId == existing().bookingId
+        && incoming().customerId == existing().customerId
+        && incoming().driverId == existing().driverId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().reported == false
+            && incoming().reported == true
+            && incoming().reportedBy == request.auth.uid
+            && isStringBetween(incoming().reportReason, 3, 300)
+            && incoming().status == existing().status
+            && incoming().rating == existing().rating
+            && incoming().comment == existing().comment
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reported', 'reportReason', 'reportedBy', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    // Promotional Campaigns (Signed-in read, Admin write)
+    match /promotional_campaigns/{campaignId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin()
+        && isValidId(campaignId)
+        && isValidPromotionalCampaign(incoming())
+        && incoming().campaignId == campaignId
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(campaignId);
+    }
+
+    // Platform System Settings (Signed-in read, Admin write)
+    match /system_settings/{settingId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin()
+        && isValidId(settingId)
+        && settingId == 'platform'
+        && isValidSystemSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+  }
+}

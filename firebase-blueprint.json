@@ -1,0 +1,727 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Core platform identity document without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["customer", "driver", "admin", "super_admin"] },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended", "pending_verification"] },
+        "phoneVerified": { "type": "boolean" },
+        "city": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "profileImage": { "type": "string", "maxLength": 512 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "role", "accountStatus", "phoneVerified", "city", "createdAt", "updatedAt"]
+    },
+    "UserPrivateContact": {
+      "title": "UserPrivateContact",
+      "description": "Isolated PII subcollection document for phone, email, and emergency contacts.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "phoneNumber": { "type": "string", "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 160 },
+        "emergencyContactName": { "type": "string", "maxLength": 100 },
+        "emergencyContactPhone": { "type": "string", "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "phoneNumber", "email", "updatedAt"]
+    },
+    "AdminAllowlist": {
+      "title": "AdminAllowlist",
+      "description": "Trusted administrator allowlist managed outside client SDKs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["admin", "super_admin"] },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "grantedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Customer profile preferences and saved Hyderabad pickup addresses.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "defaultAddress": { "type": "string", "maxLength": 250 },
+        "savedAddresses": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerId", "uid", "fullName", "city", "defaultAddress", "savedAddresses", "createdAt", "updatedAt"]
+    },
+    "CustomerVehicle": {
+      "title": "CustomerVehicle",
+      "description": "Customer-owned vehicle profile for personal driver dispatch.",
+      "type": "object",
+      "properties": {
+        "vehicleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleType": { "type": "string", "enum": ["hatchback", "sedan", "suv", "luxury", "mpv"] },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "registrationNumber": { "type": "string", "minLength": 4, "maxLength": 20, "pattern": "^[A-Z0-9\\- ]+$" },
+        "transmissionType": { "type": "string", "enum": ["manual", "automatic"] },
+        "fuelType": { "type": "string", "enum": ["petrol", "diesel", "cng", "electric", "hybrid"] },
+        "nickname": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vehicleId", "customerId", "vehicleType", "brand", "model", "registrationNumber", "transmissionType", "fuelType", "createdAt", "updatedAt"]
+    },
+    "Driver": {
+      "title": "Driver",
+      "description": "Publicly queryable verified chauffeur profile without sensitive PII.",
+      "type": "object",
+      "properties": {
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "profileImage": { "type": "string", "maxLength": 512 },
+        "experienceYears": { "type": "number" },
+        "languages": { "type": "array" },
+        "serviceAreas": { "type": "array" },
+        "transmissionCapabilities": { "type": "array" },
+        "verificationStatus": { "type": "string", "enum": ["pending", "under_review", "verified", "rejected", "suspended"] },
+        "availabilityStatus": { "type": "string", "enum": ["offline", "online", "busy", "suspended"] },
+        "averageRating": { "type": "number" },
+        "totalTrips": { "type": "number" },
+        "city": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverId", "uid", "fullName", "experienceYears", "languages", "serviceAreas", "transmissionCapabilities", "verificationStatus", "availabilityStatus", "averageRating", "totalTrips", "city", "createdAt", "updatedAt"]
+    },
+    "DriverPrivateInfo": {
+      "title": "DriverPrivateInfo",
+      "description": "Driver PII and licence metadata strictly restricted to owner and admins.",
+      "type": "object",
+      "properties": {
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "phoneNumber": { "type": "string", "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 160 },
+        "licenceNumber": { "type": "string", "maxLength": 40 },
+        "licenceExpiry": { "type": "string", "maxLength": 20 },
+        "aadhaarLast4": { "type": "string", "maxLength": 4 },
+        "documentsReady": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverId", "phoneNumber", "email", "licenceNumber", "licenceExpiry", "aadhaarLast4", "documentsReady", "updatedAt"]
+    },
+    "DriverDocument": {
+      "title": "DriverDocument",
+      "description": "Driver identity & driving licence verification records.",
+      "type": "object",
+      "properties": {
+        "documentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "documentType": { "type": "string", "enum": ["driving_licence", "aadhaar", "pan", "police_clearance", "profile_photo"] },
+        "storagePath": { "type": "string", "maxLength": 300 },
+        "fileName": { "type": "string", "maxLength": 120 },
+        "mimeType": { "type": "string", "maxLength": 80 },
+        "documentNumber": { "type": "string", "maxLength": 64 },
+        "issueDate": { "type": "string", "maxLength": 20 },
+        "expiryDate": { "type": "string", "maxLength": 20 },
+        "verificationStatus": { "type": "string", "enum": ["pending", "under_review", "verified", "rejected"] },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "uploadedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["documentId", "driverId", "documentType", "storagePath", "verificationStatus", "uploadedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Personal driver booking lifecycle document.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingReference": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedDriverId": { "type": "string", "maxLength": 128 },
+        "assignedDriverName": { "type": "string", "maxLength": 100 },
+        "vehicleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleSummary": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "vehicleTransmission": { "type": "string", "enum": ["manual", "automatic"] },
+        "bookingType": { "type": "string", "enum": ["hourly", "one_way", "round_trip", "half_day", "full_day", "scheduled"] },
+        "city": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "pickupAddress": { "type": "string", "minLength": 4, "maxLength": 300 },
+        "pickupArea": { "type": "string", "maxLength": 80 },
+        "pickupLat": { "type": "number" },
+        "pickupLng": { "type": "number" },
+        "destinationAddress": { "type": "string", "maxLength": 300 },
+        "destinationLat": { "type": "number" },
+        "destinationLng": { "type": "number" },
+        "bookingDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "pickupTime": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "estimatedDurationHours": { "type": "number" },
+        "estimatedFare": { "type": "number" },
+        "driverEstimatedEarnings": { "type": "number" },
+        "finalFare": { "type": "number" },
+        "driverFinalEarnings": { "type": "number" },
+        "bookingStatus": {
+          "type": "string",
+          "enum": ["requested", "matching", "accepted", "driver_arriving", "arrived", "in_progress", "completed", "cancelled", "expired", "rejected", "payment_pending", "payment_completed", "payment_failed", "refund_pending", "refunded"]
+        },
+        "paymentStatus": { "type": "string", "enum": ["pending", "order_created", "paid", "failed", "refund_pending", "refunded"] },
+        "matchingExpiresAtMs": { "type": "number" },
+        "specialInstructions": { "type": "string", "maxLength": 300 },
+        "cancellationReason": { "type": "string", "maxLength": 300 },
+        "cancellationFeeInr": { "type": "number" },
+        "driverEtaMinutes": { "type": "number" },
+        "driverDistanceKm": { "type": "number" },
+        "lastLocationSyncAtMs": { "type": "number" },
+        "pickupOtpHash": { "type": "string", "maxLength": 128 },
+        "otpSalt": { "type": "string", "maxLength": 128 },
+        "otpExpiresAtMs": { "type": "number" },
+        "otpChallengeSignature": { "type": "string", "maxLength": 128 },
+        "otpAttempts": { "type": "number" },
+        "otpVerified": { "type": "boolean" },
+        "otpVerifiedAt": { "type": "string", "format": "date-time" },
+        "handoverConfirmedByDriver": { "type": "boolean" },
+        "handoverConfirmedByCustomer": { "type": "boolean" },
+        "handoverChecklist": { "type": "object" },
+        "handoverNotes": { "type": "string", "maxLength": 300 },
+        "handoverConfirmedAt": { "type": "string", "format": "date-time" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "startedAtMs": { "type": "number" },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "completedAtMs": { "type": "number" },
+        "actualDurationMinutes": { "type": "number" },
+        "razorpayOrderId": { "type": "string", "maxLength": 128 },
+        "razorpayPaymentId": { "type": "string", "maxLength": 128 },
+        "receiptNumber": { "type": "string", "maxLength": 64 },
+        "rideSubtotalInr": { "type": "number" },
+        "platformFeeInr": { "type": "number" },
+        "gstInr": { "type": "number" },
+        "platformCommissionInr": { "type": "number" },
+        "paidAt": { "type": "string", "format": "date-time" },
+        "refundReason": { "type": "string", "maxLength": 300 },
+        "refundRequestedAt": { "type": "string", "format": "date-time" },
+        "preferredDriverId": { "type": "string", "maxLength": 128 },
+        "preferredDriverName": { "type": "string", "maxLength": 100 },
+        "acceptedAt": { "type": "string", "format": "date-time" },
+        "driverArrivingAt": { "type": "string", "format": "date-time" },
+        "arrivedAt": { "type": "string", "format": "date-time" },
+        "cancelledAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingId", "bookingReference", "customerId", "vehicleId", "vehicleSummary", "bookingType", "city", "pickupAddress", "bookingDate", "pickupTime", "estimatedDurationHours", "estimatedFare", "bookingStatus", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "BookingOtpPrivate": {
+      "title": "BookingOtpPrivate",
+      "description": "Customer-isolated pickup OTP plaintext visible only to booking customer and admin.",
+      "type": "object",
+      "properties": {
+        "otp": { "type": "string", "minLength": 4, "maxLength": 6 },
+        "otpExpiresAtMs": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["otp", "otpExpiresAtMs", "updatedAt"]
+    },
+    "BookingEvent": {
+      "title": "BookingEvent",
+      "description": "Immutable booking status transition audit event.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorRole": { "type": "string", "enum": ["customer", "driver", "admin", "super_admin"] },
+        "fromStatus": { "type": "string", "maxLength": 40 },
+        "toStatus": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "bookingId", "actorUid", "actorRole", "fromStatus", "toStatus", "createdAt"]
+    },
+    "BookingRequest": {
+      "title": "BookingRequest",
+      "description": "Driver dispatch offer for a pending booking.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "requestStatus": { "type": "string", "enum": ["pending", "accepted", "rejected", "expired", "cancelled"] },
+        "bookingReference": { "type": "string", "maxLength": 32 },
+        "bookingType": { "type": "string", "enum": ["hourly", "one_way", "round_trip", "half_day", "full_day", "scheduled"] },
+        "pickupAddress": { "type": "string", "maxLength": 300 },
+        "pickupArea": { "type": "string", "maxLength": 80 },
+        "destinationAddress": { "type": "string", "maxLength": 300 },
+        "vehicleSummary": { "type": "string", "maxLength": 120 },
+        "vehicleTransmission": { "type": "string", "enum": ["manual", "automatic"] },
+        "bookingDate": { "type": "string", "maxLength": 20 },
+        "pickupTime": { "type": "string", "maxLength": 16 },
+        "estimatedDurationHours": { "type": "number" },
+        "estimatedFare": { "type": "number" },
+        "driverEstimatedEarnings": { "type": "number" },
+        "distanceKm": { "type": "number" },
+        "sentAt": { "type": "string", "format": "date-time" },
+        "expiresAtMs": { "type": "number" },
+        "respondedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "bookingId", "customerId", "driverId", "requestStatus", "bookingReference", "bookingType", "pickupAddress", "vehicleSummary", "vehicleTransmission", "bookingDate", "pickupTime", "estimatedDurationHours", "estimatedFare", "driverEstimatedEarnings", "sentAt", "expiresAtMs"]
+    },
+    "DriverLocation": {
+      "title": "DriverLocation",
+      "description": "Live driver GPS coordinate document restricted to active assigned booking customer and admin.",
+      "type": "object",
+      "properties": {
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "accuracy": { "type": "number" },
+        "heading": { "type": "number" },
+        "speed": { "type": "number" },
+        "sharingEnabled": { "type": "boolean" },
+        "activeBookingId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverId", "latitude", "longitude", "accuracy", "sharingEnabled", "updatedAt"]
+    },
+    "PricingRule": {
+      "title": "PricingRule",
+      "description": "Configurable city fare rule managed by admins.",
+      "type": "object",
+      "properties": {
+        "ruleId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "city": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "bookingType": { "type": "string", "enum": ["hourly", "one_way", "round_trip", "half_day", "full_day", "scheduled"] },
+        "label": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "baseFareInr": { "type": "number" },
+        "hourlyRateInr": { "type": "number" },
+        "includedHours": { "type": "number" },
+        "nightSurchargeInr": { "type": "number" },
+        "platformFeePercent": { "type": "number" },
+        "commissionPercent": { "type": "number" },
+        "gstPercent": { "type": "number" },
+        "cancellationFeeInr": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ruleId", "city", "bookingType", "label", "baseFareInr", "hourlyRateInr", "includedHours", "nightSurchargeInr", "platformFeePercent", "commissionPercent", "gstPercent", "cancellationFeeInr", "active", "updatedAt"]
+    },
+    "ServiceArea": {
+      "title": "ServiceArea",
+      "description": "Geofenced Hyderabad/Telangana service zone managed by admins.",
+      "type": "object",
+      "properties": {
+        "areaId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "city": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "state": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "zoneName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "centerLat": { "type": "number" },
+        "centerLng": { "type": "number" },
+        "radiusKm": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["areaId", "city", "state", "zoneName", "centerLat", "centerLng", "radiusKm", "active", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Razorpay payment transaction record.",
+      "type": "object",
+      "properties": {
+        "paymentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookingReference": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverId": { "type": "string", "maxLength": 128 },
+        "amount": { "type": "number" },
+        "rideSubtotalInr": { "type": "number" },
+        "platformFeeInr": { "type": "number" },
+        "gstInr": { "type": "number" },
+        "platformCommissionInr": { "type": "number" },
+        "driverNetEarningsInr": { "type": "number" },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "paymentGateway": { "type": "string", "enum": ["razorpay"] },
+        "gatewayOrderId": { "type": "string", "maxLength": 128 },
+        "gatewayPaymentId": { "type": "string", "maxLength": 128 },
+        "gatewaySignature": { "type": "string", "maxLength": 256 },
+        "serverProof": { "type": "string", "maxLength": 128 },
+        "receiptNumber": { "type": "string", "maxLength": 64 },
+        "paymentMethod": { "type": "string", "enum": ["upi", "card", "netbanking", "wallet", "other"] },
+        "paymentStatus": { "type": "string", "enum": ["created", "authorized", "captured", "failed", "refund_pending", "refunded"] },
+        "refundStatus": { "type": "string", "enum": ["none", "requested", "processed", "rejected"] },
+        "paidAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["paymentId", "bookingId", "bookingReference", "customerId", "amount", "rideSubtotalInr", "platformFeeInr", "gstInr", "platformCommissionInr", "driverNetEarningsInr", "currency", "paymentGateway", "gatewayOrderId", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "DriverEarning": {
+      "title": "DriverEarning",
+      "description": "Server-computed driver net earnings record.",
+      "type": "object",
+      "properties": {
+        "earningId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookingReference": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "grossFare": { "type": "number" },
+        "rideSubtotalInr": { "type": "number" },
+        "platformCommission": { "type": "number" },
+        "deductions": { "type": "number" },
+        "netEarnings": { "type": "number" },
+        "earningStatus": { "type": "string", "enum": ["pending", "available", "paid_out"] },
+        "payoutId": { "type": "string", "maxLength": 128 },
+        "earnedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["earningId", "driverId", "bookingId", "bookingReference", "grossFare", "rideSubtotalInr", "platformCommission", "deductions", "netEarnings", "earningStatus", "createdAt", "updatedAt"]
+    },
+    "Payout": {
+      "title": "Payout",
+      "description": "Driver bank/UPI payout settlement record.",
+      "type": "object",
+      "properties": {
+        "payoutId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "amount": { "type": "number" },
+        "payoutMethod": { "type": "string", "enum": ["upi", "bank_transfer"] },
+        "accountHint": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "payoutStatus": { "type": "string", "enum": ["requested", "approved", "processed", "rejected"] },
+        "transactionReference": { "type": "string", "maxLength": 120 },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "earningIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "processedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["payoutId", "driverId", "driverName", "amount", "payoutMethod", "accountHint", "payoutStatus", "earningIds", "createdAt", "updatedAt"]
+    },
+    "Refund": {
+      "title": "Refund",
+      "description": "Customer refund request and admin settlement record.",
+      "type": "object",
+      "properties": {
+        "refundId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookingReference": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "paymentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "amount": { "type": "number" },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "status": { "type": "string", "enum": ["requested", "approved", "processed", "rejected"] },
+        "gatewayRefundId": { "type": "string", "maxLength": 128 },
+        "adminNotes": { "type": "string", "maxLength": 300 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["refundId", "bookingId", "bookingReference", "paymentId", "customerId", "amount", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app and push notification log per user.",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "read": { "type": "boolean" },
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notificationId", "userId", "title", "body", "read", "createdAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable administrative action audit trail.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "targetCollection": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "actorUid", "actorEmail", "action", "targetCollection", "targetId", "summary", "createdAt"]
+    },
+    "EmergencyIncident": {
+      "title": "EmergencyIncident",
+      "description": "SOS and safety incident reports raised by customers or drivers.",
+      "type": "object",
+      "properties": {
+        "incidentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "bookingReference": { "type": "string", "maxLength": 32 },
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "reporterRole": { "type": "string", "enum": ["customer", "driver", "admin", "super_admin"] },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "driverId": { "type": "string", "maxLength": 128 },
+        "incidentType": { "type": "string", "enum": ["sos", "safety_incident", "breakdown"] },
+        "severity": { "type": "string", "enum": ["critical", "high", "medium"] },
+        "description": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "acknowledged", "resolved"] },
+        "adminNotes": { "type": "string", "maxLength": 400 },
+        "resolvedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["incidentId", "reporterUid", "reporterName", "reporterRole", "incidentType", "severity", "description", "status", "createdAt", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer and driver support requests managed by Operations.",
+      "type": "object",
+      "properties": {
+        "ticketId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "userRole": { "type": "string", "enum": ["customer", "driver", "admin", "super_admin"] },
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "bookingReference": { "type": "string", "maxLength": 32 },
+        "category": { "type": "string", "enum": ["safety", "handover", "fare", "driver_conduct", "app_issue", "other"] },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "status": { "type": "string", "enum": ["open", "in_review", "resolved"] },
+        "adminResolution": { "type": "string", "maxLength": 400 },
+        "resolvedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketId", "userId", "userName", "userRole", "category", "subject", "description", "status", "createdAt", "updatedAt"]
+    },
+    "FavoriteDriver": {
+      "title": "FavoriteDriver",
+      "description": "Customer's saved favourite verified drivers.",
+      "type": "object",
+      "properties": {
+        "favoriteId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "experienceYears": { "type": "number" },
+        "averageRating": { "type": "number" },
+        "totalTrips": { "type": "number" },
+        "serviceAreas": { "type": "array" },
+        "transmissionCapabilities": { "type": "array" },
+        "note": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["favoriteId", "customerId", "driverId", "driverName", "experienceYears", "averageRating", "totalTrips", "serviceAreas", "transmissionCapabilities", "createdAt", "updatedAt"]
+    },
+    "DriverCircleMember": {
+      "title": "DriverCircleMember",
+      "description": "Customer's personal Driver Circle curated group of trusted drivers.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "circleLabel": { "type": "string", "enum": ["Family", "Office", "Airport", "General"] },
+        "priorityOrder": { "type": "number" },
+        "experienceYears": { "type": "number" },
+        "averageRating": { "type": "number" },
+        "serviceAreas": { "type": "array" },
+        "transmissionCapabilities": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "customerId", "driverId", "driverName", "circleLabel", "priorityOrder", "experienceYears", "averageRating", "serviceAreas", "transmissionCapabilities", "createdAt", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Customer ratings and reviews for completed trips with moderation controls.",
+      "type": "object",
+      "properties": {
+        "reviewId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookingReference": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "tags": { "type": "array" },
+        "status": { "type": "string", "enum": ["published", "hidden"] },
+        "reported": { "type": "boolean" },
+        "reportReason": { "type": "string", "maxLength": 300 },
+        "reportedBy": { "type": "string", "maxLength": 128 },
+        "adminNotes": { "type": "string", "maxLength": 300 },
+        "moderatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reviewId", "bookingId", "bookingReference", "customerId", "customerName", "driverId", "driverName", "rating", "comment", "tags", "status", "reported", "createdAt", "updatedAt"]
+    },
+    "PromotionalCampaign": {
+      "title": "PromotionalCampaign",
+      "description": "Admin-managed promotional discount codes and campaigns.",
+      "type": "object",
+      "properties": {
+        "campaignId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "code": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 240 },
+        "discountPercent": { "type": "number" },
+        "maxDiscountInr": { "type": "number" },
+        "minBookingInr": { "type": "number" },
+        "active": { "type": "boolean" },
+        "validUntil": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["campaignId", "code", "title", "description", "discountPercent", "maxDiscountInr", "minBookingInr", "active", "validUntil", "createdAt", "updatedAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Platform-wide configuration managed by Sarathi Operations.",
+      "type": "object",
+      "properties": {
+        "settingId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "defaultCity": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "matchingWindowMinutes": { "type": "number" },
+        "autoDispatchRadiusKm": { "type": "number" },
+        "supportHelpline": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "allowNewRegistrations": { "type": "boolean" },
+        "maintenanceNotice": { "type": "string", "maxLength": 300 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["settingId", "defaultCity", "matchingWindowMinutes", "autoDispatchRadiusKm", "supportHelpline", "allowNewRegistrations", "maintenanceNotice", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Core user identity and role metadata (no PII)."
+    },
+    "/users/{uid}/private/{contactId}": {
+      "schema": { "$ref": "#/entities/UserPrivateContact" },
+      "description": "Private PII subcollection (phone, email, emergency contact)."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminAllowlist" },
+      "description": "Admin role allowlist (server/bootstrap controlled)."
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Customer profile preferences and Hyderabad addresses."
+    },
+    "/customer_vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/CustomerVehicle" },
+      "description": "Vehicles owned by customers."
+    },
+    "/drivers/{driverId}": {
+      "schema": { "$ref": "#/entities/Driver" },
+      "description": "Verified chauffeur public profile."
+    },
+    "/drivers/{driverId}/private/{infoId}": {
+      "schema": { "$ref": "#/entities/DriverPrivateInfo" },
+      "description": "Driver private licence, Aadhaar, and contact metadata."
+    },
+    "/driver_documents/{documentId}": {
+      "schema": { "$ref": "#/entities/DriverDocument" },
+      "description": "Driver document verification metadata."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Customer personal driver booking records."
+    },
+    "/bookings/{bookingId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/BookingEvent" },
+      "description": "Immutable booking status transition log."
+    },
+    "/bookings/{bookingId}/private/{privateId}": {
+      "schema": { "$ref": "#/entities/BookingOtpPrivate" },
+      "description": "Private customer-only pickup OTP view."
+    },
+    "/booking_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/BookingRequest" },
+      "description": "Pending driver dispatch offers."
+    },
+    "/driver_locations/{driverId}": {
+      "schema": { "$ref": "#/entities/DriverLocation" },
+      "description": "Active driver GPS coordinates."
+    },
+    "/pricing_rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/PricingRule" },
+      "description": "Hyderabad/Telangana fare rules."
+    },
+    "/service_areas/{areaId}": {
+      "schema": { "$ref": "#/entities/ServiceArea" },
+      "description": "Supported Hyderabad & Telangana service zones."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Payment records (server/admin managed)."
+    },
+    "/driver_earnings/{earningId}": {
+      "schema": { "$ref": "#/entities/DriverEarning" },
+      "description": "Driver net earnings ledger."
+    },
+    "/payouts/{payoutId}": {
+      "schema": { "$ref": "#/entities/Payout" },
+      "description": "Driver payout settlements."
+    },
+    "/refunds/{refundId}": {
+      "schema": { "$ref": "#/entities/Refund" },
+      "description": "Customer refund requests and settlements."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User notification history."
+    },
+    "/admin_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable administrator action audit trail."
+    },
+    "/emergency_incidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/EmergencyIncident" },
+      "description": "Emergency SOS and active trip safety incident reports."
+    },
+    "/support_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Support requests submitted by customers and drivers."
+    },
+    "/favorite_drivers/{favoriteId}": {
+      "schema": { "$ref": "#/entities/FavoriteDriver" },
+      "description": "Customer-saved favourite verified drivers."
+    },
+    "/driver_circles/{memberId}": {
+      "schema": { "$ref": "#/entities/DriverCircleMember" },
+      "description": "Customer's personal Driver Circle entries."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Customer trip reviews and admin moderation status."
+    },
+    "/promotional_campaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/PromotionalCampaign" },
+      "description": "Admin-managed promotional discount campaigns."
+    },
+    "/system_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemSettings" },
+      "description": "Global platform configuration settings."
+    }
+  }
+}

@@ -1,0 +1,1687 @@
+# GOOGLE AI STUDIO — MASTER BUILD PROMPT
+## Project: On-Demand Personal Driver Booking Platform
+### Initial launch: Hyderabad, Telangana, India
+
+Act as a senior software architect, full-stack developer, Android developer, backend engineer, database architect, UI/UX designer, security engineer, QA engineer, and technical product manager.
+
+I want to build a complete, scalable, production-oriented personal driver booking platform for the Indian market, initially launching in Hyderabad, Telangana.
+
+This is a serious business application. Do not build a simple demo, static website, landing page, or non-functional prototype.
+
+Build a real application with working authentication, persistent database storage, role-based access, booking workflows, driver matching, GPS tracking, payments, notifications, admin operations, and mobile-friendly functionality.
+
+I have intermediate programming knowledge. Generate clean, maintainable code and explain important technical decisions in understandable language.
+
+---
+
+# PART 1 — BUSINESS CONCEPT
+
+## 1.1 What the application does
+
+Customers own their own cars but need professional drivers to drive them.
+
+The platform connects customers with verified professional drivers who can drive the customer's vehicle.
+
+This is NOT:
+- A taxi booking application.
+- A car rental application.
+- A vehicle ownership marketplace.
+- A ride-hailing application where the platform supplies cars.
+
+This is an ON-DEMAND PERSONAL DRIVER BOOKING PLATFORM.
+
+Example:
+
+A customer in Hyderabad owns a Hyundai Creta. They want to attend a family function and need a professional driver for six hours.
+
+The customer opens the application, selects their pickup location, chooses a booking duration, sees the estimated fare, requests a driver, and receives a verified driver.
+
+The driver travels to the customer's location, verifies the booking, drives the customer's vehicle, and completes the trip.
+
+The platform earns revenue through commissions and service fees.
+
+## 1.2 Target market
+
+- Country: India
+- Initial city: Hyderabad
+- Currency: INR (₹)
+- Timezone: Asia/Kolkata
+- Primary language: English
+- Future languages: Telugu, Hindi
+- Primary devices: Android smartphones
+- Secondary devices: iPhones
+- Admin platform: Desktop and laptop browsers
+
+Design the architecture so additional Indian cities can be added later without rebuilding the application.
+
+---
+
+# PART 2 — TECHNOLOGY ARCHITECTURE
+
+Use Google AI Studio Build mode to develop the application.
+
+## 2.1 Required technology stack
+
+Use the following architecture:
+
+Frontend:
+- React
+- TypeScript
+- Modern component architecture
+- Tailwind CSS
+- shadcn/ui or an equivalent accessible component system
+- Responsive mobile-first layouts
+
+Backend:
+- Node.js server-side runtime
+- TypeScript
+- Secure REST API endpoints
+- Server-side business logic
+- Firebase Admin SDK where appropriate
+
+Database:
+- Firebase Cloud Firestore
+- Properly structured collections
+- Document validation
+- Indexed queries
+- Atomic transactions
+- Server-controlled sensitive operations
+
+Authentication:
+- Firebase Authentication
+- Phone OTP authentication for customers and drivers
+- Google Sign-In as an additional option
+- Email authentication for administrators where appropriate
+- Secure session management
+
+File storage:
+- Firebase Cloud Storage
+- Driver identity documents
+- Driving licence documents
+- Profile photographs
+- Vehicle photographs where needed
+- Secure access to uploaded documents
+
+Real-time:
+- Firestore real-time listeners
+- Firebase Cloud Messaging
+- Server-side notifications
+
+Maps:
+- Google Maps Platform
+- Google Maps JavaScript API
+- Places API
+- Geocoding API
+- Directions API
+- Distance Matrix or Routes API where appropriate
+
+Payments:
+- Razorpay
+- Test mode initially
+- Secure backend payment order creation
+- Payment signature verification
+- Webhook verification
+
+Hosting:
+- Google Cloud Run for the full-stack web application
+- Firebase services for application data and authentication
+
+Version control:
+- GitHub
+
+Mobile:
+- Google AI Studio native Android generation using Kotlin and Jetpack Compose, if building a separate native Android client.
+- Alternatively, use the responsive web application as a PWA.
+- Evaluate Capacitor for packaging the web application for iOS.
+- Keep backend APIs and business logic independent of the mobile frontend.
+
+Important architecture rules:
+
+1. Do not put secret API keys in frontend code.
+2. Never expose Firebase Admin credentials.
+3. Never expose Razorpay secret keys.
+4. Keep payment processing on the server.
+5. Validate all sensitive operations on the server.
+6. Implement Firestore Security Rules.
+7. Do not trust frontend role information.
+8. Do not fabricate GPS coordinates, bookings, drivers, or payment results.
+9. Separate development, testing, and production environments.
+10. Make all external integrations configurable.
+
+Do not assume a service has been configured simply because code has been generated.
+
+Clearly identify the external credentials and configuration steps still required.
+
+---
+
+# PART 3 — APPLICATION STRUCTURE
+
+Build three distinct role-based applications using a shared backend.
+
+## 3.1 Customer application
+
+Customers should be able to:
+
+- Register and log in.
+- Verify their mobile number.
+- Create and edit their profile.
+- Add their vehicles.
+- Save multiple vehicle profiles.
+- Book professional drivers.
+- Schedule bookings.
+- Select booking types.
+- Enter pickup and destination locations.
+- View estimated fares.
+- Find available drivers.
+- Receive driver acceptance notifications.
+- View driver profiles.
+- Track drivers live.
+- Contact drivers through secure communication.
+- Receive arrival notifications.
+- Verify driver arrival using OTP.
+- Start and monitor trips.
+- Complete trips.
+- Make payments.
+- Download invoices.
+- Rate and review drivers.
+- View previous bookings.
+- Cancel bookings according to cancellation rules.
+- Save favourite drivers.
+- Use My Driver Circle.
+- Rebook previous drivers.
+- Raise complaints.
+- Contact customer support.
+- Use emergency assistance.
+- Share trip details with family members.
+
+## 3.2 Driver application
+
+Drivers should be able to:
+
+- Register using mobile OTP.
+- Create a driver profile.
+- Upload a profile photograph.
+- Upload identity documents.
+- Upload a driving licence.
+- Enter licence details and validity.
+- Enter experience and languages.
+- Enter service areas.
+- Submit their profile for verification.
+- View verification status.
+- Receive admin approval.
+- Set themselves online or offline.
+- Receive nearby booking requests.
+- Accept or reject requests.
+- View customer pickup information after assignment.
+- Navigate to pickup.
+- Update arrival status.
+- Verify booking OTP.
+- Confirm vehicle handover.
+- Start trips.
+- Complete trips.
+- View booking history.
+- View daily and monthly earnings.
+- View commission deductions.
+- View payment status.
+- View payout records.
+- Receive notifications.
+- Contact support.
+- Report safety incidents.
+- Temporarily disable availability.
+
+Drivers must never be able to access another driver's private documents, earnings, or assigned customer information.
+
+## 3.3 Administrator dashboard
+
+Build a professional desktop-friendly admin dashboard.
+
+Admin modules:
+
+1. Dashboard overview.
+2. Customer management.
+3. Driver management.
+4. Driver verification.
+5. Driver document review.
+6. Booking management.
+7. Live trip monitoring.
+8. Manual driver assignment.
+9. Pricing management.
+10. Commission management.
+11. Payments.
+12. Refund management.
+13. Driver earnings.
+14. Payout management.
+15. Customer complaints.
+16. Support tickets.
+17. Ratings and reviews.
+18. Emergency incidents.
+19. Promotional campaigns.
+20. Notifications.
+21. Reports and analytics.
+22. Admin activity logs.
+23. Service-area management.
+24. Application settings.
+
+Dashboard statistics:
+
+- Total registered customers.
+- Total registered drivers.
+- Verified drivers.
+- Pending driver approvals.
+- Online drivers.
+- Today's bookings.
+- Active bookings.
+- Completed bookings.
+- Cancelled bookings.
+- Total revenue.
+- Platform commission.
+- Driver earnings.
+- Pending payouts.
+- Customer complaints.
+- Active emergencies.
+
+Add filters for date, booking status, driver, customer, and location.
+
+Only authorized administrators can access these modules.
+
+---
+
+# PART 4 — UI/UX DESIGN SYSTEM
+
+Create a premium, professional interface that looks like a serious Indian mobility startup.
+
+Do not create a generic AI-generated dashboard.
+
+Design principles:
+
+- Mobile-first.
+- Clean and modern.
+- Premium but simple.
+- Trustworthy.
+- Easy to navigate.
+- Fast loading.
+- Accessible.
+- Consistent across all roles.
+
+Visual direction:
+
+- Primary colour: Deep navy blue.
+- Secondary colour: Royal blue.
+- Accent colour: Teal or green.
+- Background: Soft off-white.
+- Cards: White with subtle shadows.
+- Typography: Modern, clean sans-serif.
+- Buttons: Rounded corners with clear labels.
+- Icons: Consistent Lucide-style icons.
+
+Create reusable components for:
+- Navigation bars.
+- Sidebars.
+- Cards.
+- Booking forms.
+- Driver profile cards.
+- Status indicators.
+- Payment summaries.
+- Modals.
+- Confirmation dialogs.
+- Notification panels.
+- Data tables.
+- Loading states.
+- Error states.
+- Empty states.
+
+## 4.1 Customer screens
+
+Build:
+
+1. Splash screen.
+2. Welcome screen.
+3. Login screen.
+4. OTP verification.
+5. Customer registration.
+6. Customer home dashboard.
+7. Booking type selection.
+8. Pickup location selection.
+9. Destination selection.
+10. Vehicle selection.
+11. Booking date and time.
+12. Duration selection.
+13. Fare estimation.
+14. Booking confirmation.
+15. Driver matching screen.
+16. Driver details screen.
+17. Live tracking screen.
+18. Trip status screen.
+19. Payment screen.
+20. Payment success screen.
+21. Booking history.
+22. Booking details.
+23. Favourite drivers.
+24. My Driver Circle.
+25. Customer profile.
+26. Saved vehicles.
+27. Notifications.
+28. Support and complaints.
+29. Emergency assistance.
+
+## 4.2 Driver screens
+
+Build:
+
+1. Driver login.
+2. Driver registration.
+3. Personal information.
+4. Document upload.
+5. Verification status.
+6. Driver home dashboard.
+7. Availability toggle.
+8. Incoming booking request.
+9. Booking acceptance.
+10. Pickup navigation.
+11. Customer and pickup details.
+12. Arrival confirmation.
+13. OTP verification.
+14. Vehicle handover.
+15. Active trip.
+16. Trip completion.
+17. Earnings dashboard.
+18. Booking history.
+19. Payout history.
+20. Driver profile.
+21. Notifications.
+22. Support.
+23. Emergency reporting.
+
+## 4.3 Admin screens
+
+Build:
+
+1. Admin login.
+2. Dashboard.
+3. Customer list.
+4. Customer details.
+5. Driver list.
+6. Driver verification queue.
+7. Driver document viewer.
+8. Booking list.
+9. Booking details.
+10. Live operations map.
+11. Manual driver assignment.
+12. Pricing configuration.
+13. Commission configuration.
+14. Payments and refunds.
+15. Earnings and payouts.
+16. Support tickets.
+17. Emergency incidents.
+18. Reviews.
+19. Reports.
+20. Audit logs.
+21. Settings.
+
+Every button, form, menu, filter, and navigation item must perform its intended action.
+
+Do not create decorative buttons that do nothing.
+
+---
+
+# PART 5 — DATABASE ARCHITECTURE
+
+Design a normalized and maintainable Firestore data structure.
+
+Use collections and subcollections appropriately.
+
+Create these primary collections:
+
+## 5.1 users
+
+Fields:
+- uid
+- fullName
+- phoneNumber
+- email
+- profileImage
+- role
+- accountStatus
+- phoneVerified
+- createdAt
+- updatedAt
+
+Allowed roles:
+- customer
+- driver
+- admin
+- super_admin
+
+Role assignment must be controlled by trusted server-side logic. Never allow a user to promote themselves to admin.
+
+## 5.2 customers
+
+Fields:
+- customerId
+- uid
+- fullName
+- email
+- phoneNumber
+- defaultAddress
+- savedAddresses
+- createdAt
+- updatedAt
+
+## 5.3 drivers
+
+Fields:
+- driverId
+- uid
+- fullName
+- phoneNumber
+- profileImage
+- experienceYears
+- languages
+- serviceAreas
+- verificationStatus
+- availabilityStatus
+- averageRating
+- totalTrips
+- currentLocation
+- createdAt
+- updatedAt
+
+Driver verification statuses:
+- pending
+- under_review
+- verified
+- rejected
+- suspended
+
+Availability statuses:
+- offline
+- online
+- busy
+- suspended
+
+## 5.4 driver_documents
+
+Fields:
+- documentId
+- driverId
+- documentType
+- storagePath
+- documentNumber
+- issueDate
+- expiryDate
+- verificationStatus
+- reviewedBy
+- reviewedAt
+- uploadedAt
+
+Never expose document storage paths or private documents to unauthorized users.
+
+## 5.5 customer_vehicles
+
+Fields:
+- vehicleId
+- customerId
+- vehicleType
+- brand
+- model
+- registrationNumber
+- transmissionType
+- fuelType
+- vehicleImage
+- createdAt
+
+## 5.6 bookings
+
+Fields:
+- bookingId
+- bookingReference
+- customerId
+- assignedDriverId
+- vehicleId
+- bookingType
+- pickupAddress
+- pickupCoordinates
+- destinationAddress
+- destinationCoordinates
+- bookingDate
+- pickupTime
+- estimatedDuration
+- actualDuration
+- estimatedDistance
+- estimatedFare
+- finalFare
+- bookingStatus
+- paymentStatus
+- pickupOtpHash
+- createdAt
+- acceptedAt
+- arrivedAt
+- startedAt
+- completedAt
+- cancelledAt
+- cancellationReason
+
+## 5.7 booking_requests
+
+Fields:
+- requestId
+- bookingId
+- driverId
+- requestStatus
+- sentAt
+- expiresAt
+- respondedAt
+
+## 5.8 driver_locations
+
+Fields:
+- driverId
+- latitude
+- longitude
+- accuracy
+- heading
+- speed
+- timestamp
+- activeBookingId
+
+Store location updates efficiently. Do not maintain unnecessary location history indefinitely.
+
+## 5.9 payments
+
+Fields:
+- paymentId
+- bookingId
+- customerId
+- driverId
+- amount
+- currency
+- paymentGateway
+- gatewayOrderId
+- gatewayPaymentId
+- paymentStatus
+- refundStatus
+- createdAt
+- updatedAt
+
+## 5.10 driver_earnings
+
+Fields:
+- earningId
+- driverId
+- bookingId
+- grossFare
+- platformCommission
+- deductions
+- netEarnings
+- earningStatus
+- createdAt
+
+## 5.11 commissions
+
+Fields:
+- commissionId
+- bookingId
+- commissionPercentage
+- commissionAmount
+- platformRevenue
+- createdAt
+
+## 5.12 payouts
+
+Fields:
+- payoutId
+- driverId
+- amount
+- payoutMethod
+- payoutStatus
+- transactionReference
+- createdAt
+- processedAt
+
+## 5.13 Additional collections
+
+Create:
+- reviews
+- favorite_drivers
+- driver_circles
+- messages
+- notifications
+- emergency_incidents
+- support_tickets
+- pricing_rules
+- service_areas
+- refunds
+- promotional_campaigns
+- admin_audit_logs
+- system_settings
+
+For each collection, define:
+- Document structure.
+- Required fields.
+- Optional fields.
+- Data validation.
+- Access permissions.
+- Relationships.
+- Query requirements.
+- Appropriate indexes.
+
+Use server timestamps wherever appropriate.
+
+Do not create duplicate collections for the same business purpose.
+
+---
+
+# PART 6 — AUTHENTICATION AND SECURITY
+
+Implement real Firebase Authentication.
+
+Customer:
+- Mobile OTP.
+- Google Sign-In.
+- Profile completion.
+
+Driver:
+- Mobile OTP.
+- Driver onboarding.
+- Document verification.
+
+Admin:
+- Restricted administrator login.
+- Server-verified admin privileges.
+- Optional multi-factor authentication.
+
+Security requirements:
+
+1. Use Firebase Authentication UID as the trusted identity.
+2. Use custom claims or an equivalent trusted role mechanism for administrator authorization.
+3. Implement Firestore Security Rules.
+4. Implement Storage Security Rules.
+5. Validate all requests on the server.
+6. Prevent unauthorized document access.
+7. Prevent customers from modifying their payment records.
+8. Prevent drivers from modifying their earnings.
+9. Prevent drivers from assigning themselves to bookings.
+10. Prevent users from changing their roles.
+11. Protect personal information.
+12. Restrict live GPS access to authorized active bookings.
+13. Rate-limit sensitive endpoints.
+14. Log administrator actions.
+15. Use secure OTP handling.
+16. Do not store plaintext passwords or OTPs.
+17. Protect against duplicate requests and replay attacks.
+
+Create and test security rules for every collection.
+
+---
+
+# PART 7 — BOOKING ENGINE
+
+This is one of the most important components of the application.
+
+Build a fully functional booking system.
+
+## 7.1 Booking categories
+
+Support:
+
+1. Hourly booking.
+2. One-way booking.
+3. Round-trip booking.
+4. Half-day booking.
+5. Full-day booking.
+6. Scheduled advance booking.
+
+Allow future booking categories to be added through configuration.
+
+## 7.2 Booking form
+
+Customers must provide:
+
+- Pickup location.
+- Destination, when applicable.
+- Booking date.
+- Pickup time.
+- Booking type.
+- Estimated duration.
+- Vehicle selection.
+- Special instructions.
+
+Validate all required fields.
+
+## 7.3 Fare calculation
+
+Create a configurable fare engine.
+
+Possible fare components:
+
+- Base fare.
+- Hourly charge.
+- Half-day package.
+- Full-day package.
+- Distance-based charge.
+- Night-time surcharge.
+- Waiting charge.
+- Additional-hour charge.
+- Cancellation charge.
+- Platform service fee.
+- Applicable taxes.
+
+Do not hardcode unverified market prices.
+
+Create an admin pricing management interface.
+
+Fare calculation must happen through trusted backend logic.
+
+Display:
+- Estimated fare.
+- Fare breakdown.
+- Applicable charges.
+- Cancellation policy.
+- Final fare after trip completion.
+
+## 7.4 Driver matching
+
+Match drivers based on:
+
+- Verified status.
+- Online availability.
+- Distance from pickup.
+- Service area.
+- Schedule availability.
+- Vehicle transmission requirements, if applicable.
+- Driver eligibility.
+
+Use Google Maps or a suitable geospatial approach to calculate distances.
+
+Do not simply select a random driver.
+
+## 7.5 Booking acceptance
+
+Implement a reliable booking request system.
+
+Workflow:
+
+1. Customer submits a booking.
+2. Backend validates the booking.
+3. Backend calculates the estimated fare.
+4. System identifies eligible drivers.
+5. Booking requests are sent to eligible drivers.
+6. Drivers receive notifications.
+7. Drivers accept or reject.
+8. The first valid acceptance wins.
+9. Booking is atomically assigned.
+10. Other pending requests are cancelled.
+11. Customer receives assignment confirmation.
+
+IMPORTANT:
+
+Use Firestore transactions or another transaction-safe backend operation.
+
+Two drivers must NEVER be able to accept the same booking.
+
+Implement:
+- Request expiry.
+- Retry matching.
+- No-driver-available handling.
+- Driver cancellation.
+- Customer cancellation.
+- Booking timeout.
+- Admin manual assignment.
+
+---
+
+# PART 8 — BOOKING STATUS MANAGEMENT
+
+Implement a server-controlled state machine.
+
+Main workflow:
+
+requested → matching → accepted → driver_arriving → arrived → in_progress → completed
+
+Additional statuses:
+
+- cancelled
+- expired
+- rejected
+- payment_pending
+- payment_completed
+- payment_failed
+- refund_pending
+- refunded
+
+Not every status should be freely interchangeable.
+
+Create a validated transition matrix.
+
+Examples:
+
+- A driver cannot start a trip before accepting the booking.
+- A driver cannot start a trip without successful OTP verification.
+- A customer cannot mark a trip completed on behalf of the driver.
+- A driver cannot complete a booking that is not in progress.
+- A cancelled booking cannot be restarted.
+- A payment cannot be marked successful merely because the frontend says it succeeded.
+
+All transitions must be validated by trusted backend logic.
+
+Maintain a booking event history for auditing.
+
+---
+
+# PART 9 — REAL-TIME GPS TRACKING
+
+Implement genuine driver location tracking.
+
+## Driver location functionality
+
+- Request location permission.
+- Obtain actual device GPS coordinates.
+- Update location during an authorized active booking.
+- Include location accuracy and timestamp.
+- Optimize update frequency.
+- Handle weak GPS signals.
+- Handle temporary network disconnections.
+- Resume updates when connectivity returns.
+- Stop sharing location when the authorized tracking period ends.
+
+## Customer tracking functionality
+
+Display:
+- Driver's current location.
+- Customer pickup location.
+- Route to pickup.
+- Estimated arrival time.
+- Driver details.
+- Booking status.
+- Last location update.
+
+Use Google Maps.
+
+Implement real-time location updates using Firestore or a suitable real-time service.
+
+## Critical native mobile requirement
+
+Browser-based GPS tracking is not sufficient for reliable background tracking.
+
+For Android, implement native background location support, foreground service requirements, notification permissions, and battery-aware updates.
+
+For iOS, plan a separate native or properly configured Capacitor implementation with the required background location capabilities.
+
+Never claim that background GPS works until it has been tested on physical devices.
+
+Never display fabricated moving vehicle markers.
+
+---
+
+# PART 10 — TRIP MANAGEMENT AND SAFETY
+
+Implement a secure trip lifecycle.
+
+## 10.1 Driver arrival
+
+- Notify customer when driver is approaching.
+- Notify customer when driver arrives.
+- Show driver identification.
+- Provide secure arrival confirmation.
+
+## 10.2 OTP verification
+
+Generate a secure booking-specific OTP.
+
+- OTP must be generated server-side.
+- Store only a secure hash where practical.
+- OTP must expire.
+- Limit verification attempts.
+- Prevent reuse.
+- Verify it on the backend.
+
+## 10.3 Vehicle handover
+
+Provide a handover confirmation process.
+
+Record:
+- Vehicle selected.
+- Booking reference.
+- Handover confirmation.
+- Driver confirmation.
+- Customer confirmation.
+- Timestamp.
+
+Allow optional photographs and notes.
+
+## 10.4 Trip completion
+
+- Driver completes trip.
+- Record completion timestamp.
+- Calculate final fare.
+- Initiate payment flow if required.
+- Generate invoice.
+- Calculate driver earnings.
+- Calculate platform commission.
+- Notify customer and driver.
+
+## 10.5 Safety features
+
+Implement:
+
+- Emergency SOS.
+- Trip sharing with family.
+- Incident reporting.
+- Customer support.
+- Driver support.
+- Account suspension.
+- Safety-related audit logs.
+- Location privacy controls.
+
+Do not claim that a driver is insured unless an actual verified policy covers the relevant business model and activity.
+
+---
+
+# PART 11 — PAYMENT SYSTEM
+
+Integrate Razorpay.
+
+Initially use test mode.
+
+## Payment flow
+
+1. Customer confirms booking.
+2. Backend creates a Razorpay order.
+3. Frontend opens Razorpay Checkout.
+4. Customer completes payment.
+5. Backend verifies payment signature.
+6. Backend verifies payment status.
+7. Webhook updates payment records.
+8. Booking payment status is updated.
+9. Receipt is generated.
+
+Support:
+- UPI.
+- Debit cards.
+- Credit cards.
+- Net banking.
+- Other supported payment methods.
+
+Implement:
+
+- Payment order creation.
+- Signature verification.
+- Webhook verification.
+- Duplicate webhook protection.
+- Idempotency.
+- Failed payment handling.
+- Refund requests.
+- Refund status.
+- Invoice generation.
+- Payment history.
+
+Never trust frontend payment callbacks as proof of payment.
+
+## Platform revenue
+
+Calculate:
+
+Gross booking fare
+minus platform commission
+minus applicable deductions
+equals driver net earnings.
+
+Allow commission percentages to be configured by administrators.
+
+Do not assume commission percentages or tax rates. Make them configurable and subject to business and professional review.
+
+---
+
+# PART 12 — DRIVER EARNINGS AND PAYOUTS
+
+Build a complete driver earnings module.
+
+Drivers should see:
+
+- Today's earnings.
+- Weekly earnings.
+- Monthly earnings.
+- Completed trips.
+- Gross fares.
+- Platform commission.
+- Deductions.
+- Net earnings.
+- Pending payouts.
+- Completed payouts.
+
+Administrators should be able to:
+
+- View earnings.
+- Review payout requests.
+- Approve payouts.
+- Reject payouts with reasons.
+- Record payout references.
+- Export payout reports.
+
+Never allow drivers to directly edit their earnings or payout status.
+
+---
+
+# PART 13 — CUSTOMER RETENTION FEATURES
+
+Build the following features:
+
+## Favourite drivers
+
+Customers can:
+- Add drivers to favourites.
+- Remove drivers from favourites.
+- View favourite drivers.
+- Request a favourite driver when available.
+
+## My Driver Circle
+
+Allow customers to create a personal group of preferred drivers.
+
+Features:
+- Add verified drivers.
+- Remove drivers.
+- View availability.
+- Request a driver from the circle.
+- Book again.
+
+A favourite driver request must still follow driver availability and acceptance rules.
+
+## Repeat booking
+
+Allow customers to:
+- View previous bookings.
+- Rebook the same driver.
+- Reuse saved vehicle information.
+- Reuse pickup details.
+
+## Reviews
+
+Allow customers to rate completed bookings.
+
+Include:
+- Star ratings.
+- Written reviews.
+- Driver feedback.
+- Report review functionality.
+
+Prevent duplicate reviews for the same booking.
+
+---
+
+# PART 14 — NOTIFICATIONS AND COMMUNICATION
+
+Implement Firebase Cloud Messaging.
+
+Customer notifications:
+- Booking received.
+- Driver assigned.
+- Driver approaching.
+- Driver arrived.
+- Trip started.
+- Trip completed.
+- Payment successful.
+- Refund update.
+
+Driver notifications:
+- New booking request.
+- Booking accepted.
+- Booking cancelled.
+- Customer update.
+- Payout processed.
+- Verification approved.
+- Verification rejected.
+
+Admin notifications:
+- New driver registration.
+- Verification pending.
+- Booking issue.
+- Emergency incident.
+- Payment issue.
+- Support escalation.
+
+Use in-app notifications as well as push notifications.
+
+Store notification history.
+
+Implement appropriate notification permissions and user preferences.
+
+Do not expose customer or driver phone numbers unnecessarily.
+
+Use secure in-app messaging or a suitable masked communication provider.
+
+---
+
+# PART 15 — ADMINISTRATION AND OPERATIONS
+
+Create a centralized operations dashboard.
+
+## Live booking management
+
+Administrators should see:
+- Active bookings.
+- Assigned drivers.
+- Customer information.
+- Booking status.
+- Pickup location.
+- Current driver location when authorized.
+- Estimated arrival time.
+
+## Manual assignment
+
+Allow authorized administrators to:
+- View available verified drivers.
+- Select an eligible driver.
+- Assign a driver.
+- Record the reason for manual assignment.
+- Notify the customer and driver.
+
+## Driver verification
+
+Administrators must be able to:
+- Review uploaded documents.
+- Verify document information.
+- Approve drivers.
+- Reject drivers with reasons.
+- Suspend drivers.
+- Reactivate drivers after review.
+
+## Pricing management
+
+Administrators should configure:
+- Base prices.
+- Hourly rates.
+- Half-day rates.
+- Full-day rates.
+- Night charges.
+- Waiting charges.
+- Cancellation charges.
+- Commission rates.
+- Service fees.
+
+## Reports
+
+Generate:
+- Daily booking reports.
+- Weekly booking reports.
+- Monthly revenue reports.
+- Driver performance reports.
+- Customer activity reports.
+- Cancellation reports.
+- Payment reports.
+- Commission reports.
+- Payout reports.
+
+Include date filters and CSV export.
+
+---
+
+# PART 16 — LOCATION AND SERVICE AREA MANAGEMENT
+
+Initially configure Hyderabad.
+
+Design the system to support:
+- Hyderabad.
+- Secunderabad.
+- Other Telangana cities.
+- Other Indian cities in the future.
+
+Use Google Maps Places Autocomplete for address selection.
+
+Save:
+- Human-readable address.
+- Latitude.
+- Longitude.
+- Place ID where available.
+
+Create configurable service boundaries.
+
+Prevent bookings outside supported service areas unless an administrator enables them.
+
+Use actual map and routing services.
+
+Do not fabricate route distances or ETAs.
+
+---
+
+# PART 17 — BACKEND API AND SERVER FUNCTIONS
+
+Create clean server-side modules and endpoints.
+
+Organize the backend into:
+
+- Authentication service.
+- Customer service.
+- Driver service.
+- Verification service.
+- Vehicle service.
+- Booking service.
+- Matching service.
+- Location service.
+- Pricing service.
+- Payment service.
+- Earnings service.
+- Payout service.
+- Notification service.
+- Messaging service.
+- Review service.
+- Admin service.
+- Support service.
+- Emergency service.
+- Reporting service.
+
+Implement secure API operations for:
+
+- User registration and profile completion.
+- Driver verification.
+- Vehicle creation.
+- Booking creation.
+- Fare calculation.
+- Driver matching.
+- Driver acceptance.
+- Booking cancellation.
+- Location updates.
+- OTP verification.
+- Trip start.
+- Trip completion.
+- Payment processing.
+- Refund processing.
+- Earnings calculation.
+- Payout management.
+- Notifications.
+- Admin operations.
+
+Validate request data using a schema validation library such as Zod.
+
+Use consistent API error responses.
+
+Implement request logging without recording sensitive secrets or OTPs.
+
+---
+
+# PART 18 — PERFORMANCE AND SCALABILITY
+
+Build for future expansion.
+
+Requirements:
+
+- Reusable frontend components.
+- Modular backend architecture.
+- Pagination for large datasets.
+- Efficient Firestore queries.
+- Appropriate composite indexes.
+- Avoid unnecessary real-time listeners.
+- Optimize map updates.
+- Cache non-sensitive reference data.
+- Avoid duplicate API requests.
+- Handle network failures.
+- Add retry logic where appropriate.
+- Use idempotent payment and booking operations.
+- Monitor server errors.
+- Keep application configuration separate from business logic.
+
+Do not build an unnecessarily complicated microservice architecture for the initial launch.
+
+Use a maintainable modular architecture that can grow as the business expands.
+
+---
+
+# PART 19 — TESTING AND QUALITY ASSURANCE
+
+Write meaningful tests.
+
+## Authentication tests
+
+- Customer registration.
+- Driver registration.
+- OTP verification.
+- Invalid OTP.
+- Unauthorized access.
+- Role escalation attempts.
+
+## Booking tests
+
+- Successful booking.
+- Invalid booking.
+- No available drivers.
+- Driver rejection.
+- Booking expiry.
+- Simultaneous driver acceptance.
+- Customer cancellation.
+- Driver cancellation.
+
+## Trip tests
+
+- Invalid OTP.
+- Valid OTP.
+- Unauthorized trip start.
+- Trip completion.
+- Duplicate completion request.
+
+## Payment tests
+
+- Successful payment.
+- Failed payment.
+- Invalid signature.
+- Duplicate webhook.
+- Refund processing.
+- Duplicate payment prevention.
+
+## Security tests
+
+- Customer accessing another customer's records.
+- Driver accessing another driver's records.
+- Customer modifying driver data.
+- Driver modifying earnings.
+- Unauthorized admin access.
+- Unauthorized location access.
+
+## UI tests
+
+- Mobile responsiveness.
+- Form validation.
+- Loading states.
+- Error states.
+- Navigation.
+- Empty states.
+- Browser compatibility.
+
+Use realistic test accounts and test data.
+
+Clearly distinguish test data from real data.
+
+---
+
+# PART 20 — DEVELOPMENT PHASES
+
+Build the application in eight controlled phases.
+
+Do not attempt to complete all eight phases in one generation.
+
+## PHASE 1 — FOUNDATION AND ARCHITECTURE
+
+Build:
+- Project structure.
+- React and TypeScript setup.
+- Design system.
+- Firebase integration.
+- Authentication architecture.
+- Firestore structure.
+- Security rules.
+- Role-based routing.
+- Customer dashboard shell.
+- Driver dashboard shell.
+- Admin dashboard shell.
+
+Acceptance criteria:
+
+- Application starts successfully.
+- Firebase connection works.
+- Database is persistent.
+- User authentication works.
+- Roles are correctly assigned.
+- Unauthorized routes are protected.
+- Security rules are tested.
+- No critical console errors.
+
+## PHASE 2 — CUSTOMER AND DRIVER ACCOUNTS
+
+Build:
+- Customer registration.
+- Driver registration.
+- Phone OTP.
+- Google login.
+- Profile management.
+- Vehicle management.
+- Document uploads.
+- Driver verification.
+- Admin approval.
+- Driver availability.
+
+Acceptance criteria:
+
+- Customers can register.
+- Drivers can register.
+- Drivers can upload documents.
+- Admins can verify drivers.
+- Unverified drivers cannot accept bookings.
+
+## PHASE 3 — BOOKING ENGINE
+
+Build:
+- Booking categories.
+- Booking form.
+- Location search.
+- Vehicle selection.
+- Scheduling.
+- Fare calculation.
+- Driver matching.
+- Booking requests.
+- Acceptance and rejection.
+- Booking expiry.
+- Cancellation.
+
+Acceptance criteria:
+
+- Booking records persist.
+- Matching works.
+- Two drivers cannot accept one booking.
+- Fare calculation is server-controlled.
+
+## PHASE 4 — GPS AND REAL-TIME FEATURES
+
+Build:
+- Google Maps integration.
+- Driver location permissions.
+- Location updates.
+- Real-time customer tracking.
+- Driver navigation.
+- ETA.
+- Push notifications.
+- Booking synchronization.
+
+Acceptance criteria:
+
+- Real device location is used.
+- Location updates reach the customer.
+- Unauthorized users cannot see locations.
+- Tracking stops when it should.
+
+## PHASE 5 — TRIP AND SAFETY
+
+Build:
+- Driver arrival.
+- OTP verification.
+- Vehicle handover.
+- Trip start.
+- Trip completion.
+- SOS.
+- Trip sharing.
+- Incident reporting.
+- Support.
+
+Acceptance criteria:
+
+- OTP verification works securely.
+- Invalid transitions are rejected.
+- Trip history is accurate.
+- Safety events are recorded.
+
+## PHASE 6 — PAYMENTS AND REVENUE
+
+Build:
+- Razorpay test integration.
+- Order creation.
+- Payment verification.
+- Webhooks.
+- Fare breakdown.
+- Commission.
+- Driver earnings.
+- Refunds.
+- Payout records.
+- Receipts.
+
+Acceptance criteria:
+
+- Test payments work.
+- Signatures are verified.
+- Duplicate transactions are prevented.
+- Earnings are calculated correctly.
+
+## PHASE 7 — ADMIN AND CUSTOMER RETENTION
+
+Build:
+- Complete admin dashboard.
+- Live operations.
+- Driver management.
+- Customer management.
+- Pricing controls.
+- Reports.
+- Favourite drivers.
+- My Driver Circle.
+- Reviews.
+- Support management.
+
+Acceptance criteria:
+
+- Admin permissions work.
+- Reports use real database data.
+- All administrative changes are logged.
+
+## PHASE 8 — MOBILE AND DEPLOYMENT
+
+Build and configure:
+- Progressive Web App.
+- Android native application or mobile packaging.
+- iOS-compatible web application.
+- Push notifications.
+- Native location permissions.
+- Background location where supported.
+- App icons and splash screens.
+- Production environment.
+- Cloud Run deployment.
+- Security review.
+- App-store preparation.
+
+Important:
+
+Google AI Studio supports web app development and native Android development. It does not directly generate native iOS applications. Keep the backend reusable so a separate iOS client can be developed later.
+
+Acceptance criteria:
+
+- Android tested on physical devices.
+- iOS web experience tested on Safari.
+- GPS tested under real device conditions.
+- Push notifications tested.
+- Complete end-to-end booking tested.
+- Production secrets secured.
+
+---
+
+# PART 21 — STRICT DEVELOPMENT RULES
+
+These rules must be followed throughout the project.
+
+1. Do not build everything in one uncontrolled generation.
+2. Do not destroy existing working functionality.
+3. Do not replace real integrations with mock implementations.
+4. Do not create fake successful payment responses.
+5. Do not use fabricated GPS locations.
+6. Do not use hardcoded driver availability.
+7. Do not create buttons without functionality.
+8. Do not store sensitive information in publicly accessible database documents.
+9. Do not expose API secrets.
+10. Do not trust client-side role validation.
+11. Do not allow direct client modification of sensitive booking statuses.
+12. Do not skip Firestore Security Rules.
+13. Do not duplicate existing components or backend functions.
+14. Do not silently ignore errors.
+15. Do not install unnecessary dependencies.
+16. Do not delete existing database data during migrations.
+17. Explain important schema changes before applying them.
+18. Keep TypeScript types consistent.
+19. Write tests for critical operations.
+20. Verify functionality before moving to the next phase.
+
+When an external integration needs credentials, create the integration structure and clearly explain what I must configure.
+
+Never pretend an integration is complete when it is not.
+
+---
+
+# PART 22 — INITIAL EXECUTION INSTRUCTIONS
+
+START WITH PHASE 1 ONLY.
+
+Before writing large amounts of code:
+
+1. Analyze the entire project.
+2. Explain the recommended architecture.
+3. Explain how Google AI Studio, Firebase, Cloud Run and Google Maps will work together.
+4. Design the database collections.
+5. Define relationships and access rules.
+6. Define the authentication flow.
+7. Define customer, driver and admin permissions.
+8. Define the initial project folder structure.
+9. Identify required external APIs.
+10. Identify configuration and security requirements.
+
+Then implement Phase 1.
+
+Create actual project files, not just a written architecture document.
+
+Create:
+- Application shell.
+- Responsive navigation.
+- Customer dashboard.
+- Driver dashboard.
+- Admin dashboard.
+- Firebase configuration.
+- Authentication integration.
+- Firestore data access layer.
+- Security rules.
+- Role-based route protection.
+- Reusable UI components.
+- Initial automated tests.
+
+If Firebase integration setup requires my approval, stop and clearly tell me what to approve.
+
+Do not proceed to Phase 2 automatically.
+
+At the end of Phase 1, provide a detailed implementation report containing:
+
+1. Project architecture.
+2. Files created.
+3. Dependencies installed.
+4. Firebase services connected.
+5. Collections created or planned.
+6. Security rules implemented.
+7. Authentication features completed.
+8. Screens completed.
+9. Tests performed.
+10. Tests passed and failed.
+11. External API credentials still required.
+12. Known limitations.
+13. Exact instructions for manually testing Phase 1.
+
+Wait for my approval before proceeding.
+
+---
+
+# FINAL PROJECT OBJECTIVE
+
+Build a complete, secure, scalable, premium-quality personal driver booking platform for India.
+
+The final application must allow:
+
+CUSTOMERS to book professional drivers to drive their own vehicles.
+
+DRIVERS to register, get verified, receive bookings, drive customer-owned vehicles and earn money.
+
+ADMINISTRATORS to control operations, verify drivers, manage bookings, configure prices, monitor payments and oversee platform activity.
+
+The application must be built using real backend services and persistent data.
+
+The goal is to create a genuine business-ready foundation that can eventually serve customers throughout India.
+
+Start with Phase 1 now. Do not skip the architecture, security, or testing stages.

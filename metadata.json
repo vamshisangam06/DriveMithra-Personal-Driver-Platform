@@ -1,0 +1,6 @@
+{
+  "name": "Sarathi — Personal Driver Platform",
+  "description": "On-demand verified personal driver booking platform for car owners in Hyderabad, Telangana.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
