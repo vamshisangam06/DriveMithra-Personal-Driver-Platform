@@ -1045,11 +1045,12 @@ export function WelcomeAuthPage() {
                       <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs sm:text-sm space-y-2 leading-relaxed">
                         <p className="font-semibold flex items-center gap-2">
                           <Mail className="w-4 h-4 text-amber-700 shrink-0" />
-                          <span>Verification email sent to {firebaseUser.email}</span>
+                          <span>Verify {firebaseUser.email} to unlock onboarding</span>
                         </p>
                         <p className="text-amber-900">
-                          Click the verification link in your inbox, then tap{' '}
-                          <strong>Refresh Status</strong> below to unlock your Customer or Driver onboarding form.
+                          Check your inbox, <strong>Spam / Junk</strong>, or <strong>Promotions</strong> folder for an email from{' '}
+                          <span className="font-mono text-xs">noreply@sixth-circuit-qskkt.firebaseapp.com</span>. Click the verification link, then tap{' '}
+                          <strong>I&apos;ve Verified · Refresh</strong>.
                         </p>
                       </div>
 
@@ -1068,17 +1069,31 @@ export function WelcomeAuthPage() {
                           disabled={submitting}
                           className="w-full"
                         >
-                          Resend Email
+                          Resend Verification Email
                         </Button>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={signOut}
-                        className="text-xs font-medium text-slate-500 hover:text-slate-900 underline underline-offset-2 cursor-pointer"
-                      >
-                        Sign out and use another sign-in option
-                      </button>
+                      <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                        <p className="text-xs text-slate-500">
+                          Not receiving emails? Sign in instantly with Google using the same email address:
+                        </p>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="w-full"
+                          onClick={handleGoogleSignIn}
+                          disabled={submitting}
+                        >
+                          Continue with Google (Instant Verified)
+                        </Button>
+                        <button
+                          type="button"
+                          onClick={signOut}
+                          className="text-xs font-medium text-slate-500 hover:text-slate-900 underline underline-offset-2 cursor-pointer"
+                        >
+                          Sign out and use another sign-in option
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     /* Case D: Verified User — Portal Launcher or Role Onboarding */

@@ -267,10 +267,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
       await updateProfile(cred.user, { displayName: cleanName });
-      await sendEmailVerification(cred.user, {
-        url: window.location.origin,
-      });
-      setFirebaseUser({ ...cred.user });
+      await sendEmailVerification(cred.user);
     } catch (err) {
       const msg = mapFirebaseAuthError(err, 'Could not create your account.', 'Email & Password');
       setAuthError(msg);
@@ -287,9 +284,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error(msg);
     }
     try {
-      await sendPasswordResetEmail(auth, cleanEmail, {
-        url: window.location.origin,
-      });
+      await sendPasswordResetEmail(auth, cleanEmail);
     } catch (err) {
       const msg = mapFirebaseAuthError(err, 'Unable to send password reset email.', 'Email & Password');
       setAuthError(msg);
@@ -348,9 +343,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error('Sign in first to request a verification email.');
     }
     try {
-      await sendEmailVerification(auth.currentUser, {
-        url: window.location.origin,
-      });
+      await sendEmailVerification(auth.currentUser);
     } catch (err) {
       const msg = mapFirebaseAuthError(err, 'Could not resend verification email.');
       setAuthError(msg);
