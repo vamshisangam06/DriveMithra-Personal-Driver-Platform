@@ -248,7 +248,7 @@ function LiveTripMapCanvas({
     if (!trailPolylineRef.current) {
       trailPolylineRef.current = new mapsLib.Polyline({
         path: trailPoints,
-        strokeColor: '#0D9488',
+        strokeColor: '#12A89D',
         strokeOpacity: 0.72,
         strokeWeight: 4,
         zIndex: 20,
@@ -335,7 +335,7 @@ function LiveTripMapCanvas({
         const newPolylines = primaryRoute.createPolylines();
         newPolylines.forEach((polyline: MapsPolyline) => {
           polyline.setOptions({
-            strokeColor: isTripUnderway ? '#0D9488' : '#1D4ED8',
+            strokeColor: isTripUnderway ? '#12A89D' : '#12A89D',
             strokeOpacity: 0.92,
             strokeWeight: 5,
             zIndex: 30,
@@ -399,7 +399,7 @@ function LiveTripMapCanvas({
         title={`Pickup · ${pickupAddress}`}
         onClick={() => setSelectedMarker('pickup')}
       >
-        <Pin background="#0B1F3A" borderColor="#1E3A8A" glyphColor="#FFFFFF" />
+        <Pin background="#14243A" borderColor="#1E3A8A" glyphColor="#FFFFFF" />
       </AdvancedMarker>
 
       {/* Optional Drop / Destination Pin */}
@@ -409,7 +409,7 @@ function LiveTripMapCanvas({
           title={`Destination · ${destinationAddress || 'Drop point'}`}
           onClick={() => setSelectedMarker('destination')}
         >
-          <Pin background="#0D9488" borderColor="#0F766E" glyphColor="#FFFFFF" />
+          <Pin background="#12A89D" borderColor="#0E8B82" glyphColor="#FFFFFF" />
         </AdvancedMarker>
       ) : null}
 
@@ -423,7 +423,7 @@ function LiveTripMapCanvas({
         >
           <div
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-white text-[11px] font-semibold shadow-md border-2 border-white whitespace-nowrap ${
-              isTripUnderway ? 'bg-[#0D9488]' : 'bg-[#1D4ED8]'
+              isTripUnderway ? 'bg-[#12A89D]' : 'bg-[#12A89D]'
             }`}
           >
             <span
@@ -445,7 +445,7 @@ function LiveTripMapCanvas({
       {selectedMarker === 'pickup' ? (
         <InfoWindow position={pickupCoords} onCloseClick={() => setSelectedMarker(null)}>
           <div className="text-xs text-slate-800 max-w-[210px]">
-            <p className="font-semibold text-[#0B1F3A]">Pickup Location</p>
+            <p className="font-semibold text-[#14243A]">Pickup Location</p>
             <p className="mt-0.5">{pickupAddress}</p>
             <p className="mt-1 font-mono text-[10px] text-slate-500">{bookingReference}</p>
           </div>
@@ -455,7 +455,7 @@ function LiveTripMapCanvas({
       {selectedMarker === 'destination' && destinationCoords ? (
         <InfoWindow position={destinationCoords} onCloseClick={() => setSelectedMarker(null)}>
           <div className="text-xs text-slate-800 max-w-[210px]">
-            <p className="font-semibold text-[#0D9488]">Destination</p>
+            <p className="font-semibold text-[#12A89D]">Destination</p>
             <p className="mt-0.5">{destinationAddress || 'Drop point'}</p>
           </div>
         </InfoWindow>
@@ -464,7 +464,7 @@ function LiveTripMapCanvas({
       {selectedMarker === 'driver' && driverActivePoint ? (
         <InfoWindow position={driverActivePoint} onCloseClick={() => setSelectedMarker(null)}>
           <div className="text-xs text-slate-800 max-w-[210px] space-y-0.5">
-            <p className="font-semibold text-[#1D4ED8]">{driverName || 'Assigned Chauffeur'}</p>
+            <p className="font-semibold text-[#12A89D]">{driverName || 'Assigned Chauffeur'}</p>
             <p className="tabular-nums">
               GPS Accuracy: ±{Math.round(driverLocation?.accuracy ?? 25)} m
             </p>
@@ -605,7 +605,7 @@ export function LiveTripMap({
         <div
           className={`w-full ${heightClassName} rounded-xl border border-slate-200 bg-slate-100 flex flex-col items-center justify-center p-5 text-center`}
         >
-          <p className="text-sm font-semibold text-[#0B1F3A]">
+          <p className="text-sm font-semibold text-[#14243A]">
             Google Maps API Key Not Configured
           </p>
           <p className="text-xs text-slate-600 mt-1 max-w-md tabular-nums">
@@ -655,7 +655,7 @@ export function LiveTripMap({
           {showLiveControls ? (
             <>
               <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 flex flex-wrap items-start justify-between gap-2">
-                <div className="pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0B1F3A] text-white text-xs font-medium shadow-md">
+                <div className="pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#14243A] text-white text-xs font-medium shadow-md">
                   <Radio
                     className={`w-3.5 h-3.5 shrink-0 ${
                       freshness.state === 'live'
@@ -676,7 +676,7 @@ export function LiveTripMap({
                     onClick={() => setAutoFollow((prev) => !prev)}
                     className={`min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-semibold shadow-md border transition-colors whitespace-nowrap ${
                       autoFollow
-                        ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
+                        ? 'bg-[#12A89D] text-white border-[#12A89D]'
                         : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
@@ -688,7 +688,7 @@ export function LiveTripMap({
                     aria-label="Fit trip route in map view"
                     className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-white text-slate-800 border border-slate-200 hover:bg-slate-50 text-xs font-semibold shadow-md inline-flex items-center gap-1 whitespace-nowrap"
                   >
-                    <LocateFixed className="w-3.5 h-3.5 text-[#0D9488]" />
+                    <LocateFixed className="w-3.5 h-3.5 text-[#12A89D]" />
                     <span>Fit Route</span>
                   </button>
                 </div>
@@ -707,7 +707,7 @@ export function LiveTripMap({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
         <div>
           <p className="text-slate-500">{isTripUnderway && hasDestination ? 'Drop ETA' : 'Live ETA'}</p>
-          <p className="font-mono font-semibold text-[#0B1F3A] tabular-nums mt-0.5">
+          <p className="font-mono font-semibold text-[#14243A] tabular-nums mt-0.5">
             {displayEta !== undefined
               ? displayEta === 0
                 ? 'Arrived'
@@ -719,7 +719,7 @@ export function LiveTripMap({
         </div>
         <div>
           <p className="text-slate-500">{distanceHeading}</p>
-          <p className="font-mono font-semibold text-[#0B1F3A] tabular-nums mt-0.5">
+          <p className="font-mono font-semibold text-[#14243A] tabular-nums mt-0.5">
             {displayDistance !== undefined ? `${displayDistance} km` : '—'}
           </p>
         </div>
@@ -727,7 +727,7 @@ export function LiveTripMap({
           <p className="text-slate-500">Speed & Signal</p>
           <p
             className={`font-mono font-semibold tabular-nums mt-0.5 ${
-              weakGpsSignal ? 'text-amber-700' : 'text-[#0D9488]'
+              weakGpsSignal ? 'text-amber-700' : 'text-[#12A89D]'
             }`}
           >
             {accuracyMeters !== null
@@ -748,26 +748,26 @@ export function LiveTripMap({
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 px-0.5">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#0B1F3A] inline-block" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#14243A] inline-block" />
             Pickup
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span
               className={`w-2.5 h-2.5 rounded-full inline-block ${
-                isTripUnderway ? 'bg-[#0D9488]' : 'bg-[#1D4ED8]'
+                isTripUnderway ? 'bg-[#12A89D]' : 'bg-[#12A89D]'
               }`}
             />
             Chauffeur
           </span>
           {destinationCoords ? (
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#0D9488] inline-block border border-[#0F766E]" />
+              <span className="w-2.5 h-2.5 rounded-full bg-[#12A89D] inline-block border border-[#0E8B82]" />
               Destination
             </span>
           ) : null}
           {trailPoints.length >= 2 ? (
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-3.5 h-0.5 bg-[#0D9488] inline-block" />
+              <span className="w-3.5 h-0.5 bg-[#12A89D] inline-block" />
               Traveled Path ({trailPoints.length} fixes)
             </span>
           ) : null}

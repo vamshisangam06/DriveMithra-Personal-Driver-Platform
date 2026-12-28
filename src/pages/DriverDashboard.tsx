@@ -91,6 +91,7 @@ import type {
   PaymentRecord,
   PayoutMethod,
   PayoutRecord,
+  PortalWorkspaceId,
   PricingRule,
   ReviewRecord,
   SupportTicketCategory,
@@ -108,8 +109,10 @@ import {
   Modal,
   StatusLabel,
 } from '../components/ui/Primitives';
+import { WorkspaceShell, type WorkspaceNavItem } from '../components/workspace/WorkspaceShell';
 
 type DriverTab = 'home' | 'documents' | 'earnings' | 'profile';
+type DriverNavId = DriverTab | 'requests';
 
 const HYDERABAD_ZONES = [
   'Banjara Hills',
@@ -138,6 +141,9 @@ export function DriverDashboard() {
   const uid = firebaseUser?.uid ?? '';
 
   const [tab, setTab] = useState<DriverTab>('home');
+  const [activeNav, setActiveNav] = useState<DriverNavId>('home');
+  const [driverSearch, setDriverSearch] = useState('');
+  const [payoutFilter, setPayoutFilter] = useState<'all' | 'pending' | 'processed' | 'rejected'>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1032,55 +1038,106 @@ export function DriverDashboard() {
     return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
   };
 
+  const driverNavItems: WorkspaceNavItem<DriverNavId>[] = [
+    { id: 'home', label: 'Duty Dashboard', group: 'Dispatch', icon: Home },
+    {
+      id: 'requests',
+      label: 'Trip Requests',
+      group: 'Dispatch',
+      icon: CalendarClock,
+      badge: pendingRequests.length,
+    },
+    { id: 'earnings', label: 'Earnings & Payouts', group: 'Finance', icon: IndianRupee },
+    { id: 'documents', label: 'KYC & Verification', group: 'Compliance', icon: FileCheck2 },
+    {
+      id: 'profile',
+      label: 'Profile & Support',
+      group: 'Account',
+      icon: User,
+      badge: unreadCount,
+    },
+  ];
+
+  const driverPageTitles: Record<DriverTab, string> = {
+    home: 'Duty Dashboard & Live Trips',
+    documents: 'Documents & Verification',
+    earnings: 'Earnings & Payout History',
+    profile: 'Profile, Ratings & Support',
+  };
+
+  const authorizedWorkspaces: Exclude<PortalWorkspaceId, 'onboarding'>[] = isAdmin
+    ? ['driver', 'customer', 'operations', 'owner', 'admin', 'developer']
+    : ['driver'];
+
+  const handleSelectDriverNav = (id: DriverNavId) => {
+    setActiveNav(id);
+    if (id === 'requests') {
+      setTab('home');
+      window.setTimeout(() => {
+        document.getElementById('driver-requests-section')?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        });
+      }, 60);
+      return;
+    }
+    setTab(id);
+  };
+
+  const mobileBottomNav = (
+    <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 min-h-16 pb-[env(safe-area-inset-bottom)] bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-4 items-center">
+      {(
+        [
+          ['home', 'Duty', Home],
+          ['documents', 'KYC', FileCheck2],
+          ['earnings', 'Earnings', IndianRupee],
+          ['profile', 'Profile', User],
+        ] as [DriverTab, string, React.ComponentType<{ className?: string }>][]
+      ).map(([key, label, Icon]) => {
+        const active = tab === key;
+        return (
+          <button
+            key={key}
+            type="button"
+            onClick={() => {
+              setTab(key);
+              setActiveNav(key);
+            }}
+            className={`flex flex-col items-center justify-center h-full text-[11px] font-medium cursor-pointer ${
+              active ? 'text-[#12A89D]' : 'text-slate-500'
+            }`}
+          >
+            <Icon className="w-5 h-5 mb-0.5" />
+            <span>{label}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+
   return (
-    <div className="min-h-screen bg-slate-50 pb-20 md:pb-10">
-      {/* Three-Zone Top Bar */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-8">
-        <span className="inline-flex items-center gap-2 text-lg md:text-xl font-bold tracking-tight text-[#0B1F3A] whitespace-nowrap shrink-0 font-display">
-          <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#0B1F3A] text-teal-300 text-[11px] font-extrabold tracking-tight">
-            DM
-          </span>
-          <span>DriveMithra Partner</span>
-        </span>
-
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
-          {(
-            [
-              ['home', 'Duty Console'],
-              ['documents', 'KYC & Docs'],
-              ['earnings', 'Earnings'],
-              ['profile', 'Profile'],
-            ] as [DriverTab, string][]
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setTab(key)}
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                tab === key
-                  ? 'text-[#0B1F3A] border-[#0D9488] font-semibold'
-                  : 'border-transparent hover:text-slate-900'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <PWAInstallButton compact />
-          {isAdmin ? (
-            <Button variant="ghost" size="sm" onClick={() => setActivePortal('admin')}>
-              Admin
-            </Button>
-          ) : null}
-          <Button variant="secondary" size="sm" onClick={signOut}>
-            Sign Out
-          </Button>
-        </div>
-      </header>
-
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <WorkspaceShell
+      workspace="driver"
+      workspaceSubtitle="DriveMithra Partner"
+      navItems={driverNavItems}
+      activeId={activeNav === 'requests' && tab === 'home' ? 'requests' : tab}
+      onSelectNav={handleSelectDriverNav}
+      pageTitle={driverPageTitles[tab]}
+      breadcrumbs={['DriveMithra', 'Driver', driverPageTitles[tab]]}
+      userEmail={firebaseUser?.email}
+      userRoleLabel={driver?.fullName || 'Partner Account'}
+      authorizedWorkspaces={authorizedWorkspaces}
+      onSwitchWorkspace={(target) => setActivePortal(target)}
+      onSignOut={() => void signOut()}
+      onRefresh={() => void loadDriver()}
+      refreshing={loading}
+      searchValue={driverSearch}
+      onSearchChange={setDriverSearch}
+      searchPlaceholder="Search trip ref, payout UTR, doc..."
+      headerActions={<PWAInstallButton compact />}
+      bottomNav={mobileBottomNav}
+    >
+      <div className="space-y-6">
         {error ? <ErrorBanner message={error} onDismiss={() => setError(null)} /> : null}
         {notice ? (
           <div className="p-4 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-sm flex items-center justify-between gap-3">
@@ -1126,7 +1183,7 @@ export function DriverDashboard() {
                         Chauffeur Workspace · {driver.city} · {driver.experienceYears} yrs exp · ★{' '}
                         {ratingSummary.averageRating} ({ratingSummary.publishedCount} reviews)
                       </p>
-                      <h1 className="text-xl font-bold text-[#0B1F3A] mt-1">
+                      <h1 className="text-xl font-bold text-[#14243A] mt-1">
                         {driver.fullName}
                       </h1>
                     </div>
@@ -1140,7 +1197,7 @@ export function DriverDashboard() {
                   <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
                       <p className="text-xs font-medium text-slate-500">Current Duty Status</p>
-                      <p className="text-lg font-bold text-[#0B1F3A] capitalize mt-0.5">
+                      <p className="text-lg font-bold text-[#14243A] capitalize mt-0.5">
                         {driver.availabilityStatus}
                       </p>
                       {eligibility?.reason ? (
@@ -1188,7 +1245,7 @@ export function DriverDashboard() {
                             }}
                             className={`px-3 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
                               active
-                                ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
+                                ? 'bg-[#14243A] text-white border-[#14243A]'
                                 : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
                             }`}
                           >
@@ -1209,7 +1266,7 @@ export function DriverDashboard() {
                   {activeAssignedBookings.length > 0 ? (
                     <Card className="border-teal-200 bg-teal-50/30 space-y-4">
                       <div className="flex items-center justify-between gap-2">
-                        <h2 className="text-base font-semibold text-[#0B1F3A]">
+                        <h2 className="text-base font-semibold text-[#14243A]">
                           Active Assigned Trip & Live GPS
                         </h2>
                         <StatusLabel
@@ -1272,7 +1329,7 @@ export function DriverDashboard() {
                             </p>
                             <p className="text-xs text-slate-500 tabular-nums">
                               {b.bookingDate} at {b.pickupTime} · {b.estimatedDurationHours} hrs · Est. Net Payout{' '}
-                              <span className="font-mono font-semibold text-[#0D9488]">
+                              <span className="font-mono font-semibold text-[#12A89D]">
                                 {formatInr(b.driverEstimatedEarnings ?? b.estimatedFare)}
                               </span>
                             </p>
@@ -1347,7 +1404,7 @@ export function DriverDashboard() {
                                   href={`https://www.google.com/maps/dir/?api=1&destination=${pickupPoint.lat},${pickupPoint.lng}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-[#0B1F3A] hover:bg-slate-50"
+                                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-[#14243A] hover:bg-slate-50"
                                 >
                                   Open Google Maps
                                 </a>
@@ -1388,8 +1445,8 @@ export function DriverDashboard() {
                               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                                 <div className="flex items-center justify-between gap-2">
                                   <div className="flex items-center gap-2">
-                                    <KeyRound className="w-4 h-4 text-[#1D4ED8]" />
-                                    <p className="text-xs font-semibold text-[#0B1F3A]">
+                                    <KeyRound className="w-4 h-4 text-[#12A89D]" />
+                                    <p className="text-xs font-semibold text-[#14243A]">
                                       Pickup OTP & Vehicle Handover Checklist
                                     </p>
                                   </div>
@@ -1424,7 +1481,7 @@ export function DriverDashboard() {
                                           type="checkbox"
                                           checked={checked}
                                           onChange={() => toggleChecklistField(b.bookingId, field)}
-                                          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0D9488]"
+                                          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#12A89D]"
                                         />
                                         <span>{label}</span>
                                       </label>
@@ -1483,7 +1540,7 @@ export function DriverDashboard() {
                               <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <div>
-                                    <p className="text-xs font-semibold text-[#0B1F3A]">
+                                    <p className="text-xs font-semibold text-[#14243A]">
                                       Trip In Progress
                                     </p>
                                     <p className="text-[11px] text-slate-600">
@@ -1497,7 +1554,7 @@ export function DriverDashboard() {
                                     <p className="text-[10px] uppercase tracking-wide text-slate-500">
                                       Elapsed Time
                                     </p>
-                                    <p className="text-lg font-bold font-mono tabular-nums text-[#1D4ED8]">
+                                    <p className="text-lg font-bold font-mono tabular-nums text-[#12A89D]">
                                       {formatElapsedTrip(b.startedAtMs, nowMs)}
                                     </p>
                                   </div>
@@ -1523,10 +1580,11 @@ export function DriverDashboard() {
                     </Card>
                   ) : null}
 
+                  <div id="driver-requests-section" className="scroll-mt-20">
                   <Card>
                     <div className="flex items-center justify-between">
                       <div>
-                        <h2 className="text-base font-semibold text-[#0B1F3A]">
+                        <h2 className="text-base font-semibold text-[#14243A]">
                           Incoming Booking Requests
                         </h2>
                         <p className="text-xs text-slate-500 mt-0.5">
@@ -1534,7 +1592,7 @@ export function DriverDashboard() {
                         </p>
                       </div>
                       {pendingRequests.length > 0 ? (
-                        <span className="text-xs font-semibold font-mono text-[#1D4ED8] tabular-nums">
+                        <span className="text-xs font-semibold font-mono text-[#12A89D] tabular-nums">
                           {pendingRequests.length} open
                         </span>
                       ) : null}
@@ -1586,7 +1644,7 @@ export function DriverDashboard() {
                                   </span>
                                   <span
                                     className={`font-mono text-xs font-semibold tabular-nums ${
-                                      isExpired ? 'text-red-700' : 'text-[#0D9488]'
+                                      isExpired ? 'text-red-700' : 'text-[#12A89D]'
                                     }`}
                                   >
                                     {isExpired ? 'Expired' : `${secsLeft}s left`}
@@ -1594,7 +1652,7 @@ export function DriverDashboard() {
                                 </div>
 
                                 <div>
-                                  <p className="text-sm font-semibold text-[#0B1F3A]">
+                                  <p className="text-sm font-semibold text-[#14243A]">
                                     {reqItem.vehicleSummary}{' '}
                                     <span className="text-xs font-normal text-slate-600 capitalize">
                                       ({reqItem.vehicleTransmission})
@@ -1617,7 +1675,7 @@ export function DriverDashboard() {
                                 <div className="flex items-center justify-between pt-2 border-t border-slate-200 gap-2">
                                   <div>
                                     <p className="text-[11px] text-slate-500">Est. Driver Payout</p>
-                                    <p className="text-base font-bold font-mono tabular-nums text-[#0B1F3A]">
+                                    <p className="text-base font-bold font-mono tabular-nums text-[#14243A]">
                                       {formatInr(reqItem.driverEstimatedEarnings)}
                                     </p>
                                   </div>
@@ -1661,11 +1719,12 @@ export function DriverDashboard() {
                       )}
                     </div>
                   </Card>
+                  </div>
 
                   <Card>
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                       <div>
-                        <h2 className="text-base font-semibold text-[#0B1F3A]">
+                        <h2 className="text-base font-semibold text-[#14243A]">
                           Operations Notifications
                         </h2>
                         <span className="text-xs text-slate-500 tabular-nums">
@@ -1682,7 +1741,7 @@ export function DriverDashboard() {
                           Enable Push Alerts
                         </Button>
                       ) : pushPerm === 'granted' ? (
-                        <span className="text-[11px] font-medium text-[#0D9488]">
+                        <span className="text-[11px] font-medium text-[#12A89D]">
                           Push Alerts On
                         </span>
                       ) : null}
@@ -1735,7 +1794,7 @@ export function DriverDashboard() {
                 <Card className="lg:col-span-5 space-y-5">
                   <div className="flex items-center justify-between gap-3">
                     <div>
-                      <h1 className="text-lg font-bold text-[#0B1F3A]">Upload KYC Document</h1>
+                      <h1 className="text-lg font-bold text-[#14243A]">Upload KYC Document</h1>
                       <p className="text-xs text-slate-500 mt-0.5">
                         JPG, PNG, WebP, or PDF (max 5 MB) · Stored privately
                       </p>
@@ -1798,7 +1857,7 @@ export function DriverDashboard() {
                         type="file"
                         accept="image/jpeg,image/png,image/webp,application/pdf"
                         onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-                        className="w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-[#0B1F3A] hover:file:bg-slate-200 cursor-pointer"
+                        className="w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-[#14243A] hover:file:bg-slate-200 cursor-pointer"
                       />
                     </div>
 
@@ -1806,7 +1865,7 @@ export function DriverDashboard() {
                       <div className="space-y-1">
                         <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
                           <div
-                            className="h-full bg-[#0D9488] transition-all"
+                            className="h-full bg-[#12A89D] transition-all"
                             style={{ width: `${uploadProgress}%` }}
                           />
                         </div>
@@ -1850,7 +1909,7 @@ export function DriverDashboard() {
 
                 <Card className="lg:col-span-7 space-y-5">
                   <div>
-                    <h2 className="text-lg font-bold text-[#0B1F3A]">Submitted KYC Records</h2>
+                    <h2 className="text-lg font-bold text-[#14243A]">Submitted KYC Records</h2>
                     <p className="text-xs text-slate-500 mt-0.5">
                       DL: <span className="font-mono">{privateInfo?.licenceNumber || '—'}</span> ·
                       Expiry: <span className="tabular-nums">{privateInfo?.licenceExpiry || '—'}</span> ·
@@ -1866,7 +1925,18 @@ export function DriverDashboard() {
                     />
                   ) : (
                     <div className="divide-y divide-slate-100">
-                      {documents.map((docItem) => (
+                      {documents
+                        .filter((docItem) => {
+                          const q = driverSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            DOCUMENT_TYPE_LABELS[docItem.documentType].toLowerCase().includes(q) ||
+                            (docItem.fileName ?? '').toLowerCase().includes(q) ||
+                            (docItem.documentNumber ?? '').toLowerCase().includes(q) ||
+                            docItem.verificationStatus.toLowerCase().includes(q)
+                          );
+                        })
+                        .map((docItem) => (
                         <div
                           key={docItem.documentId}
                           className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
@@ -1922,7 +1992,7 @@ export function DriverDashboard() {
                 <Card>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h1 className="text-lg font-bold text-[#0B1F3A]">
+                      <h1 className="text-lg font-bold text-[#14243A]">
                         Chauffeur Earnings & Payout Settlement
                       </h1>
                       <p className="text-xs text-slate-500 mt-0.5">
@@ -1937,25 +2007,25 @@ export function DriverDashboard() {
                   <div className="grid grid-cols-2 lg:grid-cols-6 gap-4 mt-5">
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                       <p className="text-xs text-slate-500">Today Net</p>
-                      <p className="text-lg font-bold font-mono tabular-nums text-[#0B1F3A] mt-1">
+                      <p className="text-lg font-bold font-mono tabular-nums text-[#14243A] mt-1">
                         {formatInr(earningsSummary.todayNet)}
                       </p>
                     </div>
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                       <p className="text-xs text-slate-500">7-Day Net</p>
-                      <p className="text-lg font-bold font-mono tabular-nums text-[#0B1F3A] mt-1">
+                      <p className="text-lg font-bold font-mono tabular-nums text-[#14243A] mt-1">
                         {formatInr(earningsSummary.weeklyNet)}
                       </p>
                     </div>
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                       <p className="text-xs text-slate-500">This Month</p>
-                      <p className="text-lg font-bold font-mono tabular-nums text-[#0B1F3A] mt-1">
+                      <p className="text-lg font-bold font-mono tabular-nums text-[#14243A] mt-1">
                         {formatInr(earningsSummary.monthlyNet)}
                       </p>
                     </div>
                     <div className="p-3 rounded-xl bg-teal-50 border border-teal-200">
                       <p className="text-xs text-teal-800">Available Balance</p>
-                      <p className="text-lg font-bold font-mono tabular-nums text-[#0D9488] mt-1">
+                      <p className="text-lg font-bold font-mono tabular-nums text-[#12A89D] mt-1">
                         {formatInr(earningsSummary.availableBalance)}
                       </p>
                     </div>
@@ -1994,7 +2064,7 @@ export function DriverDashboard() {
                     </span>
                     <span>
                       Lifetime Net Credited:{' '}
-                      <strong className="font-mono text-[#0D9488]">
+                      <strong className="font-mono text-[#12A89D]">
                         {formatInr(earningsSummary.netTotal)}
                       </strong>
                     </span>
@@ -2004,8 +2074,8 @@ export function DriverDashboard() {
                 {/* Request Payout Form */}
                 <Card>
                   <div className="flex items-center gap-2 mb-3">
-                    <Wallet className="w-4 h-4 text-[#0D9488]" />
-                    <h2 className="text-base font-semibold text-[#0B1F3A]">Request Payout</h2>
+                    <Wallet className="w-4 h-4 text-[#12A89D]" />
+                    <h2 className="text-base font-semibold text-[#14243A]">Request Payout</h2>
                   </div>
                   {earningsSummary.availableBalance < 100 ? (
                     <p className="text-sm text-slate-500">
@@ -2059,7 +2129,7 @@ export function DriverDashboard() {
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   <Card>
-                    <h2 className="text-base font-semibold text-[#0B1F3A] mb-3">
+                    <h2 className="text-base font-semibold text-[#14243A] mb-3">
                       Trip Earnings & Customer Payment Status
                     </h2>
                     {completedAssignedBookings.length === 0 && earnings.length === 0 ? (
@@ -2070,7 +2140,18 @@ export function DriverDashboard() {
                       />
                     ) : (
                       <div className="divide-y divide-slate-100">
-                        {completedAssignedBookings.map((cb) => {
+                        {completedAssignedBookings
+                          .filter((cb) => {
+                            const q = driverSearch.trim().toLowerCase();
+                            if (!q) return true;
+                            return (
+                              cb.bookingReference.toLowerCase().includes(q) ||
+                              cb.vehicleSummary.toLowerCase().includes(q) ||
+                              cb.bookingDate.toLowerCase().includes(q) ||
+                              (cb.paymentStatus ?? '').toLowerCase().includes(q)
+                            );
+                          })
+                          .map((cb) => {
                           const ledger = earnings.find((e) => e.bookingId === cb.bookingId);
                           const payRec = driverPayments.find((p) => p.bookingId === cb.bookingId);
                           const custPayStatus =
@@ -2110,7 +2191,7 @@ export function DriverDashboard() {
                                 </p>
                               </div>
                               <div className="text-left sm:text-right">
-                                <p className="text-sm font-bold font-mono tabular-nums text-[#0D9488]">
+                                <p className="text-sm font-bold font-mono tabular-nums text-[#12A89D]">
                                   +
                                   {formatInr(
                                     ledger?.netEarnings ??
@@ -2132,16 +2213,66 @@ export function DriverDashboard() {
                   </Card>
 
                   <Card>
-                    <h2 className="text-base font-semibold text-[#0B1F3A] mb-3">
-                      Payout Settlement History
-                    </h2>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                      <h2 className="text-base font-semibold text-[#14243A]">
+                        Payout Settlement History
+                      </h2>
+                      {payouts.length > 0 ? (
+                        <div className="flex flex-wrap gap-1 p-1 bg-[#F5F7FA] border border-slate-200 rounded-lg">
+                          {(
+                            [
+                              ['all', 'All'],
+                              ['pending', 'Pending'],
+                              ['processed', 'Processed'],
+                              ['rejected', 'Rejected'],
+                            ] as ['all' | 'pending' | 'processed' | 'rejected', string][]
+                          ).map(([f, label]) => (
+                            <button
+                              key={f}
+                              type="button"
+                              onClick={() => setPayoutFilter(f)}
+                              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                                payoutFilter === f
+                                  ? 'bg-white text-[#14243A] shadow-sm'
+                                  : 'text-[#68778A] hover:text-[#172B43]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
                     {payouts.length === 0 ? (
                       <p className="text-sm text-slate-500">
                         Your payout requests and UTR settlement confirmations from DriveMithra Operations will appear here.
                       </p>
-                    ) : (
+                    ) : (() => {
+                      const q = driverSearch.trim().toLowerCase();
+                      const filteredPayouts = payouts.filter((po) => {
+                        const matchesFilter =
+                          payoutFilter === 'all' ||
+                          (payoutFilter === 'pending' &&
+                            (po.payoutStatus === 'requested' || po.payoutStatus === 'approved')) ||
+                          po.payoutStatus === payoutFilter;
+                        const matchesQuery =
+                          !q ||
+                          po.payoutId.toLowerCase().includes(q) ||
+                          po.payoutMethod.toLowerCase().includes(q) ||
+                          (po.transactionReference ?? '').toLowerCase().includes(q) ||
+                          po.payoutStatus.toLowerCase().includes(q);
+                        return matchesFilter && matchesQuery;
+                      });
+                      if (filteredPayouts.length === 0) {
+                        return (
+                          <p className="text-sm text-[#68778A] py-4">
+                            No payouts match the selected filter or search query.
+                          </p>
+                        );
+                      }
+                      return (
                       <div className="divide-y divide-slate-100">
-                        {payouts.map((po) => (
+                        {filteredPayouts.map((po) => (
                           <div key={po.payoutId} className="py-3 flex items-center justify-between gap-3">
                             <div>
                               <div className="flex items-center gap-2">
@@ -2176,13 +2307,14 @@ export function DriverDashboard() {
                                 </p>
                               ) : null}
                             </div>
-                            <span className="font-mono font-bold text-sm tabular-nums text-[#0B1F3A]">
+                            <span className="font-mono font-bold text-sm tabular-nums text-[#14243A]">
                               {formatInr(po.amount)}
                             </span>
                           </div>
                         ))}
                       </div>
-                    )}
+                      );
+                    })()}
                   </Card>
                 </div>
               </div>
@@ -2190,7 +2322,7 @@ export function DriverDashboard() {
 
             {tab === 'profile' ? (
               <Card className="max-w-2xl">
-                <h1 className="text-lg font-bold text-[#0B1F3A]">Edit Driver Profile</h1>
+                <h1 className="text-lg font-bold text-[#14243A]">Edit Driver Profile</h1>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Keep your contact number, licence validity, languages, and transmission skills up to date.
                 </p>
@@ -2291,7 +2423,7 @@ export function DriverDashboard() {
                             onClick={() => toggleItem(editLanguages, lang, setEditLanguages)}
                             className={`px-3 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
                               active
-                                ? 'bg-[#0D9488] text-white border-[#0D9488]'
+                                ? 'bg-[#12A89D] text-white border-[#12A89D]'
                                 : 'bg-white text-slate-600 border-slate-200'
                             }`}
                           >
@@ -2318,7 +2450,7 @@ export function DriverDashboard() {
                             }
                             className={`px-4 py-2 rounded-xl text-xs font-semibold border capitalize cursor-pointer ${
                               active
-                                ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
+                                ? 'bg-[#12A89D] text-white border-[#12A89D]'
                                 : 'bg-white text-slate-600 border-slate-200'
                             }`}
                           >
@@ -2342,7 +2474,7 @@ export function DriverDashboard() {
                 <Card className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-semibold text-[#0B1F3A]">
+                      <h2 className="text-base font-semibold text-[#14243A]">
                         Customer Ratings & Reviews
                       </h2>
                       <p className="text-xs text-slate-500 mt-0.5">
@@ -2351,7 +2483,7 @@ export function DriverDashboard() {
                     </div>
                     <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200">
                       <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
-                      <span className="font-mono font-bold text-sm text-[#0B1F3A]">
+                      <span className="font-mono font-bold text-sm text-[#14243A]">
                         {ratingSummary.averageRating}
                       </span>
                       <span className="text-xs text-slate-600">
@@ -2367,7 +2499,7 @@ export function DriverDashboard() {
                         className="p-2 rounded-xl bg-slate-50 border border-slate-200"
                       >
                         <p className="font-semibold text-slate-700">{star}★</p>
-                        <p className="font-mono font-bold text-[#0B1F3A] mt-0.5">
+                        <p className="font-mono font-bold text-[#14243A] mt-0.5">
                           {ratingSummary.starsBreakdown[star]}
                         </p>
                       </div>
@@ -2415,7 +2547,7 @@ export function DriverDashboard() {
                           </div>
                           <p className="text-xs text-slate-700">{rev.comment}</p>
                           {rev.tags.length > 0 ? (
-                            <p className="text-[11px] text-[#0D9488] font-medium">
+                            <p className="text-[11px] text-[#12A89D] font-medium">
                               Highlights: {rev.tags.join(' · ')}
                             </p>
                           ) : null}
@@ -2428,7 +2560,7 @@ export function DriverDashboard() {
                 <Card className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-semibold text-[#0B1F3A]">
+                      <h2 className="text-base font-semibold text-[#14243A]">
                         Safety & Operations Support Tickets
                       </h2>
                       <p className="text-xs text-slate-500 mt-0.5">
@@ -2482,7 +2614,7 @@ export function DriverDashboard() {
                           </div>
                           <p className="text-xs text-slate-600">{t.description}</p>
                           {t.adminResolution ? (
-                            <p className="text-xs text-[#0D9488]">
+                            <p className="text-xs text-[#12A89D]">
                               Operations resolution: {t.adminResolution}
                             </p>
                           ) : null}
@@ -2495,34 +2627,7 @@ export function DriverDashboard() {
             ) : null}
           </>
         )}
-      </main>
-
-      {/* Mobile Bottom Nav */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 min-h-16 pb-[env(safe-area-inset-bottom)] bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-4 items-center">
-        {(
-          [
-            ['home', 'Duty', Home],
-            ['documents', 'KYC', FileCheck2],
-            ['earnings', 'Earnings', IndianRupee],
-            ['profile', 'Profile', User],
-          ] as [DriverTab, string, React.ComponentType<{ className?: string }>][]
-        ).map(([key, label, Icon]) => {
-          const active = tab === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setTab(key)}
-              className={`flex flex-col items-center justify-center h-full text-[11px] font-medium cursor-pointer ${
-                active ? 'text-[#0D9488]' : 'text-slate-500'
-              }`}
-            >
-              <Icon className="w-5 h-5 mb-0.5" />
-              <span>{label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      </div>
 
       {/* Document Preview Modal */}
       <Modal
@@ -2786,6 +2891,6 @@ export function DriverDashboard() {
           </form>
         ) : null}
       </Modal>
-    </div>
+    </WorkspaceShell>
   );
 }

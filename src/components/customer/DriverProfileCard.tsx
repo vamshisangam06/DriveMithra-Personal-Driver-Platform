@@ -56,10 +56,10 @@ interface DriverProfileCardProps {
 type CardViewMode = 'overview' | 'trust' | 'ratings';
 
 const AVATAR_GRADIENTS = [
-  'from-[#0B1F3A] via-[#132D52] to-[#1D4ED8]',
-  'from-[#0F766E] via-[#0D9488] to-[#0891B2]',
-  'from-[#1E3A8A] via-[#1D4ED8] to-[#0284C7]',
-  'from-[#065F46] via-[#059669] to-[#0D9488]',
+  'from-[#14243A] via-[#1D324F] to-[#12A89D]',
+  'from-[#0E8B82] via-[#12A89D] to-[#0891B2]',
+  'from-[#1E3A8A] via-[#12A89D] to-[#0284C7]',
+  'from-[#065F46] via-[#059669] to-[#12A89D]',
 ];
 
 function getInitials(name: string): string {
@@ -145,7 +145,7 @@ export function DriverProfileCard({
     driver.availabilityStatus === 'online'
       ? 'bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500'
       : driver.availabilityStatus === 'busy'
-        ? 'bg-gradient-to-r from-[#1D4ED8] via-indigo-500 to-sky-500'
+        ? 'bg-gradient-to-r from-[#12A89D] via-indigo-500 to-sky-500'
         : 'bg-gradient-to-r from-slate-300 via-slate-400 to-slate-300';
 
   const availabilityConfig =
@@ -158,7 +158,7 @@ export function DriverProfileCard({
       : driver.availabilityStatus === 'busy'
         ? {
             label: 'On Trip',
-            className: 'bg-blue-50 text-[#1D4ED8] border-blue-200',
+            className: 'bg-blue-50 text-[#12A89D] border-blue-200',
             Icon: Car,
           }
         : {
@@ -209,11 +209,11 @@ export function DriverProfileCard({
 
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <h3 className="text-base font-bold text-[#0B1F3A] truncate font-display">
+                  <h3 className="text-base font-bold text-[#14243A] truncate font-display">
                     {driver.fullName}
                   </h3>
                   {driver.circleLabel ? (
-                    <span className="text-[11px] font-semibold text-[#1D4ED8]">
+                    <span className="text-[11px] font-semibold text-[#12A89D]">
                       · {driver.circleLabel}
                     </span>
                   ) : null}
@@ -281,7 +281,7 @@ export function DriverProfileCard({
                   onClick={() => setViewMode(mode)}
                   className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-white text-[#0B1F3A] shadow-xs'
+                      ? 'bg-white text-[#14243A] shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -295,7 +295,7 @@ export function DriverProfileCard({
           {viewMode === 'overview' ? (
             <div key="overview" className="animate-card-reveal space-y-2.5 text-xs">
               <div className="flex items-start gap-2 text-slate-600">
-                <MapPin className="w-3.5 h-3.5 text-[#0D9488] mt-0.5 shrink-0" />
+                <MapPin className="w-3.5 h-3.5 text-[#12A89D] mt-0.5 shrink-0" />
                 <span>
                   <strong className="font-semibold text-slate-800">Zones:</strong>{' '}
                   {driver.serviceAreas.slice(0, 4).join(', ')}
@@ -304,7 +304,7 @@ export function DriverProfileCard({
 
               {driver.languages && driver.languages.length > 0 ? (
                 <div className="flex items-start gap-2 text-slate-600">
-                  <Users className="w-3.5 h-3.5 text-[#1D4ED8] mt-0.5 shrink-0" />
+                  <Users className="w-3.5 h-3.5 text-[#12A89D] mt-0.5 shrink-0" />
                   <span>
                     <strong className="font-semibold text-slate-800">Languages:</strong>{' '}
                     {driver.languages.join(', ')}
@@ -319,7 +319,7 @@ export function DriverProfileCard({
                   {topTags.map(([tag, count]) => (
                     <span
                       key={tag}
-                      className="text-[11px] font-medium text-[#0B1F3A] bg-slate-100 px-2 py-0.5 rounded-md tabular-nums"
+                      className="text-[11px] font-medium text-[#14243A] bg-slate-100 px-2 py-0.5 rounded-md tabular-nums"
                     >
                       {tag} · {count}
                     </span>
@@ -358,7 +358,7 @@ export function DriverProfileCard({
                 <div className="flex items-center gap-2">
                   <UserCheck className="w-4 h-4 text-teal-700 shrink-0" />
                   <div>
-                    <p className="font-semibold text-[#0B1F3A]">Aadhaar & PAN Identity</p>
+                    <p className="font-semibold text-[#14243A]">Aadhaar & PAN Identity</p>
                     <p className="text-[11px] text-slate-600">
                       Government ID & address KYC cleared
                     </p>
@@ -369,15 +369,15 @@ export function DriverProfileCard({
 
               <div className="p-2.5 rounded-xl bg-blue-50/60 border border-blue-200/80 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <FileCheck2 className="w-4 h-4 text-[#1D4ED8] shrink-0" />
+                  <FileCheck2 className="w-4 h-4 text-[#12A89D] shrink-0" />
                   <div>
-                    <p className="font-semibold text-[#0B1F3A]">Driving Licence & Skills</p>
+                    <p className="font-semibold text-[#14243A]">Driving Licence & Skills</p>
                     <p className="text-[11px] text-slate-600">
                       Cleared for {driver.transmissionCapabilities.join(' & ')} vehicles
                     </p>
                   </div>
                 </div>
-                <span className="text-[11px] font-semibold text-[#1D4ED8]">Active</span>
+                <span className="text-[11px] font-semibold text-[#12A89D]">Active</span>
               </div>
             </div>
           ) : null}
@@ -421,7 +421,7 @@ export function DriverProfileCard({
               {reviews.length > 0 ? (
                 <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[#0B1F3A]">
+                    <span className="font-semibold text-[#14243A]">
                       {reviews[0].customerName} · {reviews[0].rating}★
                     </span>
                     {!reviews[0].reported ? (
@@ -490,7 +490,7 @@ export function DriverProfileCard({
             variant="ghost"
             onClick={() => onInspectDriver(driver, 'all')}
           >
-            <Award className="w-3.5 h-3.5 text-[#1D4ED8]" />
+            <Award className="w-3.5 h-3.5 text-[#12A89D]" />
             Dossier
           </Button>
 

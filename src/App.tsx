@@ -7,6 +7,9 @@ import { WelcomeAuthPage } from './pages/WelcomeAuthPage';
 import { CustomerDashboard } from './pages/CustomerDashboard';
 import { DriverDashboard } from './pages/DriverDashboard';
 import { AdminDashboard } from './pages/AdminDashboard';
+import { OperationsPortal } from './pages/OperationsPortal';
+import { OwnerPortal } from './pages/OwnerPortal';
+import { DeveloperPortal } from './pages/DeveloperPortal';
 import { OfflineIndicator } from './components/pwa/PWAControls';
 
 interface VerifiedTripShareSnapshot {
@@ -64,7 +67,7 @@ function SharedTripView({ token, onExit }: { token: string; onExit: () => void }
     <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 sm:p-6">
       <div className="max-w-lg w-full space-y-4">
         <div className="text-center">
-          <p className="text-xl font-bold text-[#0B1F3A] font-display">
+          <p className="text-xl font-bold text-[#14243A] font-display">
             DriveMithra Safe Ride Share
           </p>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -81,7 +84,7 @@ function SharedTripView({ token, onExit }: { token: string; onExit: () => void }
                 <ShieldAlert className="w-6 h-6" />
               </div>
               <div>
-                <h1 className="text-lg font-bold text-[#0B1F3A]">Shared Trip Unavailable</h1>
+                <h1 className="text-lg font-bold text-[#14243A]">Shared Trip Unavailable</h1>
                 <p className="text-sm text-slate-600 mt-1">
                   {error || 'This link could not be verified.'}
                 </p>
@@ -93,7 +96,7 @@ function SharedTripView({ token, onExit }: { token: string; onExit: () => void }
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                 <div>
                   <p className="text-xs text-slate-500">Booking Reference</p>
-                  <p className="text-base font-bold font-mono text-[#0B1F3A]">
+                  <p className="text-base font-bold font-mono text-[#14243A]">
                     {snapshot.bookingReference}
                   </p>
                 </div>
@@ -112,7 +115,7 @@ function SharedTripView({ token, onExit }: { token: string; onExit: () => void }
 
               <div className="space-y-3 text-sm">
                 <div className="flex items-start gap-2.5">
-                  <Car className="w-4 h-4 text-[#0D9488] shrink-0 mt-0.5" />
+                  <Car className="w-4 h-4 text-[#12A89D] shrink-0 mt-0.5" />
                   <div>
                     <p className="text-xs text-slate-500">Vehicle</p>
                     <p className="font-medium text-slate-900">{snapshot.vehicleSummary}</p>
@@ -120,7 +123,7 @@ function SharedTripView({ token, onExit }: { token: string; onExit: () => void }
                 </div>
 
                 <div className="flex items-start gap-2.5">
-                  <ShieldCheck className="w-4 h-4 text-[#1D4ED8] shrink-0 mt-0.5" />
+                  <ShieldCheck className="w-4 h-4 text-[#12A89D] shrink-0 mt-0.5" />
                   <div>
                     <p className="text-xs text-slate-500">Verified Chauffeur</p>
                     <p className="font-medium text-slate-900">{snapshot.driverName}</p>
@@ -128,7 +131,7 @@ function SharedTripView({ token, onExit }: { token: string; onExit: () => void }
                 </div>
 
                 <div className="flex items-start gap-2.5">
-                  <MapPin className="w-4 h-4 text-[#0D9488] shrink-0 mt-0.5" />
+                  <MapPin className="w-4 h-4 text-[#12A89D] shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <div>
                       <p className="text-xs text-slate-500">Pickup ({snapshot.city})</p>
@@ -144,7 +147,7 @@ function SharedTripView({ token, onExit }: { token: string; onExit: () => void }
                 </div>
 
                 {typeof snapshot.etaMinutes === 'number' ? (
-                  <div className="flex items-center gap-2 text-xs text-[#0D9488] font-medium tabular-nums">
+                  <div className="flex items-center gap-2 text-xs text-[#12A89D] font-medium tabular-nums">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
                     <span>Last reported pickup ETA: {snapshot.etaMinutes} min(s)</span>
                   </div>
@@ -183,16 +186,16 @@ function SharedTripView({ token, onExit }: { token: string; onExit: () => void }
 
 function SplashGate() {
   return (
-    <div className="min-h-screen bg-[#0B1F3A] text-white flex flex-col items-center justify-center p-6">
-      <div className="w-14 h-14 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center mb-4">
-        <span className="text-xl font-extrabold tracking-tight text-teal-300 font-display">DM</span>
+    <div className="min-h-screen bg-[#14243A] text-white flex flex-col items-center justify-center p-6">
+      <div className="w-14 h-14 rounded-xl bg-[#12A89D]/20 border border-[#12A89D]/40 flex items-center justify-center mb-4">
+        <span className="text-xl font-extrabold tracking-tight text-[#5EEAD4] font-display">DM</span>
       </div>
       <h1 className="text-3xl font-bold tracking-tight font-display">DriveMithra</h1>
       <p className="text-sm text-slate-300 mt-2">
         Your Car. Your Driver. Your Mithra. · Hyderabad
       </p>
       <div className="w-40 h-1 bg-white/15 rounded-full overflow-hidden mt-6">
-        <div className="h-full w-1/2 bg-[#0D9488]" />
+        <div className="h-full w-1/2 bg-[#12A89D]" />
       </div>
     </div>
   );
@@ -211,7 +214,7 @@ function UnauthorizedPortal({
         <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto mb-4">
           <ShieldAlert className="w-6 h-6" />
         </div>
-        <h2 className="text-lg font-bold text-[#0B1F3A]">Portal Access Restricted</h2>
+        <h2 className="text-lg font-bold text-[#14243A]">Portal Access Restricted</h2>
         <p className="text-sm text-slate-600 mt-2">
           Your account is not authorized for the <span className="capitalize">{expectedRole}</span> portal.
         </p>
@@ -239,18 +242,56 @@ function PortalRouter() {
     return <WelcomeAuthPage />;
   }
 
+  const fallbackRole =
+    userProfile?.role === 'super_admin' ? 'admin' : (userProfile?.role ?? 'customer');
   const targetPortal = activePortal ?? (isAdmin ? 'admin' : userProfile?.role ?? null);
 
   if (!targetPortal) {
     return <WelcomeAuthPage />;
   }
 
-  if (targetPortal === 'admin' || targetPortal === 'super_admin') {
+  if (targetPortal === 'operations') {
+    if (!isAdmin) {
+      return (
+        <UnauthorizedPortal
+          expectedRole="operations"
+          onBack={() => setActivePortal(fallbackRole)}
+        />
+      );
+    }
+    return <OperationsPortal />;
+  }
+
+  if (targetPortal === 'owner') {
+    if (!isAdmin) {
+      return (
+        <UnauthorizedPortal
+          expectedRole="owner"
+          onBack={() => setActivePortal(fallbackRole)}
+        />
+      );
+    }
+    return <OwnerPortal />;
+  }
+
+  if (targetPortal === 'developer') {
+    if (!isAdmin) {
+      return (
+        <UnauthorizedPortal
+          expectedRole="developer"
+          onBack={() => setActivePortal(fallbackRole)}
+        />
+      );
+    }
+    return <DeveloperPortal />;
+  }
+
+  if (targetPortal === 'admin') {
     if (!isAdmin) {
       return (
         <UnauthorizedPortal
           expectedRole="admin"
-          onBack={() => setActivePortal(userProfile?.role ?? 'customer')}
+          onBack={() => setActivePortal(fallbackRole)}
         />
       );
     }
@@ -262,7 +303,7 @@ function PortalRouter() {
       return (
         <UnauthorizedPortal
           expectedRole="driver"
-          onBack={() => setActivePortal(userProfile?.role ?? 'customer')}
+          onBack={() => setActivePortal(fallbackRole)}
         />
       );
     }
@@ -274,7 +315,7 @@ function PortalRouter() {
       return (
         <UnauthorizedPortal
           expectedRole="customer"
-          onBack={() => setActivePortal(userProfile?.role ?? 'driver')}
+          onBack={() => setActivePortal(userProfile?.role === 'driver' ? 'driver' : 'onboarding')}
         />
       );
     }

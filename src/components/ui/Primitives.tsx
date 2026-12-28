@@ -1,5 +1,19 @@
-import React from 'react';
-import { AlertTriangle, CheckCircle2, Clock, Info, X, XCircle } from 'lucide-react';
+import React, { useEffect } from 'react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Info,
+  ShieldAlert,
+  WifiOff,
+  X,
+  XCircle,
+} from 'lucide-react';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'accent' | 'ghost' | 'danger';
@@ -14,18 +28,18 @@ export function Button({
   ...rest
 }: ButtonProps) {
   const base =
-    'inline-flex items-center justify-center gap-2 font-medium rounded-xl transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8] disabled:opacity-50 disabled:pointer-events-none cursor-pointer';
+    'inline-flex items-center justify-center gap-2 font-medium rounded-lg transition-all duration-150 active:scale-[0.985] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12A89D] disabled:opacity-50 disabled:pointer-events-none cursor-pointer';
   const variants: Record<NonNullable<ButtonProps['variant']>, string> = {
-    primary: 'bg-[#0B1F3A] text-white hover:bg-[#132D52]',
-    secondary: 'bg-white text-slate-800 border border-slate-200 hover:bg-slate-50',
-    accent: 'bg-[#0D9488] text-white hover:bg-[#0F766E]',
-    ghost: 'text-slate-600 hover:text-slate-900 hover:bg-slate-100',
-    danger: 'bg-red-600 text-white hover:bg-red-700',
+    primary: 'bg-[#14243A] text-white hover:bg-[#1D324F]',
+    secondary: 'bg-white text-[#172B43] border border-slate-200 hover:bg-slate-50',
+    accent: 'bg-[#12A89D] text-white hover:bg-[#0E8B82]',
+    ghost: 'text-[#68778A] hover:text-[#172B43] hover:bg-slate-100',
+    danger: 'bg-[#D64C4C] text-white hover:bg-[#B83B3B]',
   };
   const sizes: Record<NonNullable<ButtonProps['size']>, string> = {
-    sm: 'h-10 px-3.5 text-xs',
-    md: 'h-11 px-4 text-sm',
-    lg: 'h-12 px-6 text-sm',
+    sm: 'h-9 px-3.5 text-xs',
+    md: 'h-10 px-4 text-sm',
+    lg: 'h-11 px-6 text-sm',
   };
 
   return (
@@ -43,8 +57,43 @@ export function Card({
   className?: string;
 }) {
   return (
-    <div className={`bg-white border border-slate-200 rounded-2xl p-5 ${className}`}>
+    <div className={`bg-white border border-slate-200 rounded-xl p-5 ${className}`}>
       {children}
+    </div>
+  );
+}
+
+export function KpiCard({
+  label,
+  value,
+  subtext,
+  tone = 'default',
+  icon,
+}: {
+  label: string;
+  value: string | number;
+  subtext?: string;
+  tone?: 'default' | 'teal' | 'success' | 'warning' | 'danger';
+  icon?: React.ReactNode;
+}) {
+  const valueColors: Record<typeof tone, string> = {
+    default: 'text-[#14243A]',
+    teal: 'text-[#0E8B82]',
+    success: 'text-[#16865B]',
+    warning: 'text-[#B57A16]',
+    danger: 'text-[#D64C4C]',
+  };
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium text-[#68778A] truncate">{label}</p>
+        {icon ? <span className="text-[#68778A] shrink-0">{icon}</span> : null}
+      </div>
+      <p className={`text-2xl font-bold tracking-tight tabular-nums font-display ${valueColors[tone]}`}>
+        {value}
+      </p>
+      {subtext ? <p className="text-xs text-[#68778A] leading-snug">{subtext}</p> : null}
     </div>
   );
 }
@@ -57,11 +106,11 @@ export function StatusLabel({
   label: string;
 }) {
   const styles: Record<typeof tone, string> = {
-    success: 'text-emerald-700',
-    warning: 'text-amber-700',
-    danger: 'text-red-700',
-    info: 'text-[#1D4ED8]',
-    neutral: 'text-slate-600',
+    success: 'text-[#16865B]',
+    warning: 'text-[#B57A16]',
+    danger: 'text-[#D64C4C]',
+    info: 'text-[#0E8B82]',
+    neutral: 'text-[#68778A]',
   };
   const Icon =
     tone === 'success'
@@ -80,13 +129,88 @@ export function StatusLabel({
   );
 }
 
+/**
+ * Explicitly distinguishes live GPS telemetry from stale or unavailable feeds
+ * so operators never mistake an outdated coordinate for a live vehicle position.
+ */
+export function TelemetryFreshnessLabel({
+  lastUpdatedMs,
+  nowMs = Date.now(),
+  staleThresholdMs = 90_000,
+}: {
+  lastUpdatedMs?: number | null;
+  nowMs?: number;
+  staleThresholdMs?: number;
+}) {
+  if (!lastUpdatedMs || !Number.isFinite(lastUpdatedMs)) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#68778A] whitespace-nowrap">
+        <WifiOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+        <span>GPS unavailable</span>
+      </span>
+    );
+  }
+  const ageMs = Math.max(0, nowMs - lastUpdatedMs);
+  if (ageMs <= staleThresholdMs) {
+    const secs = Math.max(1, Math.round(ageMs / 1000));
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#16865B] tabular-nums whitespace-nowrap">
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+        <span>Live · {secs}s ago</span>
+      </span>
+    );
+  }
+  const mins = Math.max(1, Math.round(ageMs / 60_000));
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#B57A16] tabular-nums whitespace-nowrap">
+      <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+      <span>Stale · {mins}m ago</span>
+    </span>
+  );
+}
+
+export function PermissionGuard({
+  allowed,
+  workspaceName,
+  onReturn,
+  children,
+}: {
+  allowed: boolean;
+  workspaceName: string;
+  onReturn?: () => void;
+  children: React.ReactNode;
+}) {
+  if (allowed) return <>{children}</>;
+  return (
+    <div className="min-h-screen bg-[#F5F7FA] flex items-center justify-center p-6">
+      <Card className="max-w-md w-full text-center space-y-4">
+        <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 text-[#B57A16] flex items-center justify-center mx-auto">
+          <ShieldAlert className="w-6 h-6" />
+        </div>
+        <div>
+          <h2 className="text-lg font-bold text-[#14243A] font-display">Workspace Access Restricted</h2>
+          <p className="text-sm text-[#68778A] mt-1.5">
+            Your verified account does not have permission to open the{' '}
+            <span className="font-medium text-[#172B43]">{workspaceName}</span> workspace.
+          </p>
+        </div>
+        {onReturn ? (
+          <div className="pt-1">
+            <Button onClick={onReturn}>Return to Authorized Portal</Button>
+          </div>
+        ) : null}
+      </Card>
+    </div>
+  );
+}
+
 export function LoadingSkeleton({ rows = 3 }: { rows?: number }) {
   return (
     <div className="space-y-3" aria-busy="true" aria-label="Loading content">
       {Array.from({ length: rows }).map((_, idx) => (
         <div
           key={idx}
-          className="h-12 rounded-xl bg-slate-100 animate-pulse"
+          className="h-12 rounded-lg bg-slate-200/70 animate-pulse"
         />
       ))}
     </div>
@@ -105,12 +229,12 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center text-center py-10 px-6 border border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
-      <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-600 mb-3">
+    <div className="flex flex-col items-center justify-center text-center py-10 px-6 border border-dashed border-slate-200 rounded-xl bg-[#F5F7FA]/60">
+      <div className="w-11 h-11 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-[#68778A] mb-3">
         {icon}
       </div>
-      <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-      <p className="text-sm text-slate-500 mt-1 max-w-sm">{description}</p>
+      <h3 className="text-sm font-semibold text-[#172B43]">{title}</h3>
+      <p className="text-sm text-[#68778A] mt-1 max-w-sm">{description}</p>
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   );
@@ -136,10 +260,10 @@ export function ErrorBanner({
   return (
     <div
       role="alert"
-      className="flex items-start justify-between gap-3 p-4 rounded-xl bg-red-50 border border-red-200 text-red-900 text-sm"
+      className="flex items-start justify-between gap-3 p-4 rounded-lg bg-red-50 border border-red-200 text-red-900 text-sm"
     >
       <div className="flex items-start gap-2.5">
-        <AlertTriangle className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
+        <AlertTriangle className="w-4 h-4 text-[#D64C4C] mt-0.5 shrink-0" />
         <span>{readable}</span>
       </div>
       {onDismiss ? (
@@ -147,7 +271,7 @@ export function ErrorBanner({
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss error"
-          className="p-1 rounded-lg hover:bg-red-100 text-red-700"
+          className="p-1 rounded-md hover:bg-red-100 text-red-700 cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -160,29 +284,50 @@ export function Modal({
   open,
   title,
   onClose,
+  size = 'md',
   children,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
+  size?: 'md' | 'lg' | 'xl';
   children: React.ReactNode;
 }) {
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, onClose]);
+
   if (!open) return null;
+  const maxW =
+    size === 'xl' ? 'sm:max-w-3xl' : size === 'lg' ? 'sm:max-w-2xl' : 'sm:max-w-lg';
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0C1726]/55 backdrop-blur-xs p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-xl max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
-          <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+      <div className={`w-full ${maxW} bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-xl max-h-[90vh] overflow-y-auto animate-panel-enter`}>
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 sticky top-0 bg-white z-10">
+          <h2 className="text-base font-semibold text-[#14243A] font-display">{title}</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#68778A] hover:bg-slate-100 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -212,7 +357,7 @@ export function ConfirmDialog({
 }) {
   return (
     <Modal open={open} title={title} onClose={onCancel}>
-      <p className="text-sm text-slate-600 leading-relaxed">{message}</p>
+      <p className="text-sm text-[#68778A] leading-relaxed">{message}</p>
       <div className="flex items-center justify-end gap-3 mt-6">
         <Button variant="secondary" onClick={onCancel}>
           Cancel
@@ -229,6 +374,7 @@ export interface DataColumn<T> {
   key: string;
   header: string;
   align?: 'left' | 'right';
+  sortValue?: (row: T) => string | number | null | undefined;
   render: (row: T) => React.ReactNode;
 }
 
@@ -236,15 +382,44 @@ export function DataTable<T>({
   columns,
   rows,
   rowKey,
+  pageSize = 10,
   emptyTitle = 'No records found',
   emptyDescription = 'Records matching your criteria will appear here.',
 }: {
   columns: DataColumn<T>[];
   rows: T[];
   rowKey: (row: T) => string;
+  pageSize?: number;
   emptyTitle?: string;
   emptyDescription?: string;
 }) {
+  const [sortKey, setSortKey] = React.useState<string | null>(null);
+  const [sortDir, setSortDir] = React.useState<'asc' | 'desc'>('asc');
+  const [page, setPage] = React.useState(1);
+
+  React.useEffect(() => {
+    setPage(1);
+  }, [rows.length, sortKey, sortDir]);
+
+  const sortedRows = React.useMemo(() => {
+    if (!sortKey) return rows;
+    const col = columns.find((c) => c.key === sortKey);
+    if (!col?.sortValue) return rows;
+    const getter = col.sortValue;
+    return [...rows].sort((a, b) => {
+      const av = getter(a);
+      const bv = getter(b);
+      if (av == null && bv == null) return 0;
+      if (av == null) return 1;
+      if (bv == null) return -1;
+      if (typeof av === 'number' && typeof bv === 'number') {
+        return sortDir === 'asc' ? av - bv : bv - av;
+      }
+      const cmp = String(av).localeCompare(String(bv), undefined, { numeric: true });
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+  }, [rows, columns, sortKey, sortDir]);
+
   if (rows.length === 0) {
     return (
       <EmptyState
@@ -255,40 +430,122 @@ export function DataTable<T>({
     );
   }
 
+  const effectivePageSize = Math.max(1, pageSize);
+  const totalPages = Math.max(1, Math.ceil(sortedRows.length / effectivePageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * effectivePageSize;
+  const visibleRows = sortedRows.slice(startIdx, startIdx + effectivePageSize);
+
+  const toggleSort = (key: string) => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir('asc');
+    }
+  };
+
   return (
-    <div className="overflow-x-auto border border-slate-200 rounded-2xl bg-white">
-      <table className="w-full text-left border-collapse">
-        <thead>
-          <tr className="border-b border-slate-200 bg-slate-50/70">
-            {columns.map((col) => (
-              <th
-                key={col.key}
-                className={`px-4 py-3 text-xs font-semibold text-slate-600 whitespace-nowrap ${
-                  col.align === 'right' ? 'text-right' : 'text-left'
-                }`}
-              >
-                {col.header}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {rows.map((row) => (
-            <tr key={rowKey(row)} className="hover:bg-slate-50/70 transition-colors">
-              {columns.map((col) => (
-                <td
-                  key={col.key}
-                  className={`px-4 py-3 text-sm text-slate-800 ${
-                    col.align === 'right' ? 'text-right tabular-nums' : 'text-left'
-                  }`}
-                >
-                  {col.render(row)}
-                </td>
-              ))}
+    <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="border-b border-slate-200 bg-[#F5F7FA]">
+              {columns.map((col) => {
+                const sortable = Boolean(col.sortValue);
+                const isSorted = sortKey === col.key;
+                return (
+                  <th
+                    key={col.key}
+                    aria-sort={
+                      !sortable
+                        ? undefined
+                        : !isSorted
+                          ? 'none'
+                          : sortDir === 'asc'
+                            ? 'ascending'
+                            : 'descending'
+                    }
+                    className={`px-4 py-2.5 text-xs font-semibold text-[#68778A] whitespace-nowrap ${
+                      col.align === 'right' ? 'text-right' : 'text-left'
+                    }`}
+                  >
+                    {sortable ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleSort(col.key)}
+                        className={`inline-flex items-center gap-1 hover:text-[#14243A] cursor-pointer ${
+                          col.align === 'right' ? 'flex-row-reverse' : ''
+                        } ${isSorted ? 'text-[#14243A]' : ''}`}
+                      >
+                        <span>{col.header}</span>
+                        {isSorted ? (
+                          sortDir === 'asc' ? (
+                            <ArrowUp className="w-3 h-3 text-[#12A89D]" />
+                          ) : (
+                            <ArrowDown className="w-3 h-3 text-[#12A89D]" />
+                          )
+                        ) : (
+                          <ArrowUpDown className="w-3 h-3 opacity-60" />
+                        )}
+                      </button>
+                    ) : (
+                      col.header
+                    )}
+                  </th>
+                );
+              })}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {visibleRows.map((row) => (
+              <tr key={rowKey(row)} className="hover:bg-[#F5F7FA]/80 transition-colors">
+                {columns.map((col) => (
+                  <td
+                    key={col.key}
+                    className={`px-4 py-3 text-sm text-[#172B43] ${
+                      col.align === 'right' ? 'text-right tabular-nums' : 'text-left'
+                    }`}
+                  >
+                    {col.render(row)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {totalPages > 1 ? (
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-t border-slate-200 bg-[#F5F7FA]/60 text-xs text-[#68778A]">
+          <span className="tabular-nums">
+            Showing {startIdx + 1}–{Math.min(startIdx + effectivePageSize, sortedRows.length)} of{' '}
+            {sortedRows.length}
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              aria-label="Previous page"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 bg-white text-[#172B43] hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="px-2 tabular-nums font-medium text-[#14243A]">
+              {safePage} / {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              aria-label="Next page"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 bg-white text-[#172B43] hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

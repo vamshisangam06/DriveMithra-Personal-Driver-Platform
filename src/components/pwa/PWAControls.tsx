@@ -39,7 +39,7 @@ export function PWAInstallButton({
         className={`whitespace-nowrap shrink-0 ${className}`}
         aria-label="Install DriveMithra mobile app"
       >
-        <Download className="w-3.5 h-3.5 text-[#0D9488]" />
+        <Download className="w-3.5 h-3.5 text-[#12A89D]" />
         <span className={compact ? 'hidden sm:inline' : ''}>Install App</span>
       </Button>
 
@@ -49,7 +49,7 @@ export function PWAInstallButton({
         onClose={() => setGuideOpen(false)}
       >
         <div className="space-y-4 text-sm text-slate-700">
-          <div className="p-3.5 rounded-xl bg-[#0B1F3A] text-white flex items-center gap-3">
+          <div className="p-3.5 rounded-xl bg-[#14243A] text-white flex items-center gap-3">
             <img
               src="/pwa-192x192.png"
               alt="DriveMithra app icon"
@@ -65,18 +65,18 @@ export function PWAInstallButton({
 
           {isIOS ? (
             <div className="space-y-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-              <p className="font-semibold text-[#0B1F3A] text-xs uppercase tracking-wider">
+              <p className="font-semibold text-[#14243A] text-xs uppercase tracking-wider">
                 iPhone & iPad (Safari)
               </p>
               <ol className="space-y-2 text-xs text-slate-700 list-decimal list-inside">
                 <li className="flex items-start gap-2">
-                  <Share className="w-4 h-4 text-[#1D4ED8] shrink-0 mt-0.5" />
+                  <Share className="w-4 h-4 text-[#12A89D] shrink-0 mt-0.5" />
                   <span>
                     Tap the <strong>Share</strong> button in the Safari toolbar.
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <PlusSquare className="w-4 h-4 text-[#0D9488] shrink-0 mt-0.5" />
+                  <PlusSquare className="w-4 h-4 text-[#12A89D] shrink-0 mt-0.5" />
                   <span>
                     Scroll down and tap <strong>Add to Home Screen</strong>, then tap{' '}
                     <strong>Add</strong>.
@@ -86,7 +86,7 @@ export function PWAInstallButton({
             </div>
           ) : (
             <div className="space-y-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-              <p className="font-semibold text-[#0B1F3A] text-xs uppercase tracking-wider">
+              <p className="font-semibold text-[#14243A] text-xs uppercase tracking-wider">
                 Android Chrome & Desktop
               </p>
               <ol className="space-y-1.5 text-xs text-slate-700 list-decimal list-inside">
@@ -100,7 +100,7 @@ export function PWAInstallButton({
           )}
 
           <div className="flex items-start gap-2.5 text-xs text-slate-600">
-            <Smartphone className="w-4 h-4 text-[#0D9488] shrink-0 mt-0.5" />
+            <Smartphone className="w-4 h-4 text-[#12A89D] shrink-0 mt-0.5" />
             <p>
               For drivers: keeping the installed app open on screen during an active trip automatically enables screen wake-lock for uninterrupted GPS updates.
             </p>

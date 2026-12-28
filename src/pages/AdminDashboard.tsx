@@ -79,6 +79,8 @@ import {
   type ReportDateRange,
 } from '../../server/services/reportingService';
 import { LiveTripMap } from '../components/maps/LiveTripMap';
+import { BookingDetailModal } from '../components/admin/BookingDetailModal';
+import { WorkspaceShell, type WorkspaceNavItem } from '../components/workspace/WorkspaceShell';
 import type {
   AdminAuditLog,
   BookingEventRecord,
@@ -770,123 +772,58 @@ export function AdminDashboard() {
     return true;
   });
 
-  const navItems: {
-    id: AdminSection;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }[] = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'live_ops', label: 'Live Operations', icon: Radio },
-    { id: 'drivers', label: 'Drivers & KYC', icon: BadgeCheck },
-    { id: 'customers', label: 'Customers', icon: Users },
-    { id: 'bookings', label: 'Bookings', icon: CalendarClock },
-    { id: 'payments', label: 'Payments & Refunds', icon: CreditCard },
-    { id: 'payouts', label: 'Earnings & Payouts', icon: Wallet },
-    { id: 'reviews', label: 'Reviews Moderation', icon: Star },
-    { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
-    { id: 'incidents', label: 'Safety & SOS', icon: ShieldAlert },
-    { id: 'support', label: 'Support Tickets', icon: LifeBuoy },
-    { id: 'pricing', label: 'Pricing Rules', icon: IndianRupee },
-    { id: 'areas', label: 'Service Areas', icon: MapPin },
-    { id: 'settings', label: 'Campaigns & Settings', icon: Settings },
-    { id: 'audit', label: 'Audit Logs', icon: ClipboardList },
+  const navItems: WorkspaceNavItem<AdminSection>[] = [
+    { id: 'overview', label: 'Dashboard', group: 'Overview', icon: LayoutDashboard },
+    { id: 'live_ops', label: 'Live Operations', group: 'Operations', icon: Radio },
+    { id: 'bookings', label: 'Bookings', group: 'Operations', icon: CalendarClock },
+    { id: 'customers', label: 'Customers', group: 'Operations', icon: Users },
+    { id: 'drivers', label: 'Drivers & KYC', group: 'Operations', icon: BadgeCheck },
+    { id: 'payments', label: 'Payments & Refunds', group: 'Finance', icon: CreditCard },
+    { id: 'payouts', label: 'Earnings & Payouts', group: 'Finance', icon: Wallet },
+    { id: 'pricing', label: 'Pricing Rules', group: 'Finance', icon: IndianRupee },
+    { id: 'reviews', label: 'Reviews', group: 'Customer Experience', icon: Star },
+    { id: 'support', label: 'Support', group: 'Customer Experience', icon: LifeBuoy },
+    { id: 'incidents', label: 'Safety & SOS', group: 'Customer Experience', icon: ShieldAlert },
+    { id: 'areas', label: 'Service Areas', group: 'Management', icon: MapPin },
+    { id: 'reports', label: 'Reports & Analytics', group: 'Management', icon: BarChart3 },
+    { id: 'settings', label: 'Campaigns & Settings', group: 'System', icon: Settings },
+    { id: 'audit', label: 'Audit Logs', group: 'System', icon: ClipboardList },
   ];
 
+  const activeNavLabel = navItems.find((n) => n.id === section)?.label ?? section;
+
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
-      {/* Desktop Sidebar */}
-      <aside className="lg:w-64 bg-[#0B1F3A] text-white shrink-0 flex flex-col justify-between">
-        <div>
-          <div className="px-6 h-16 flex items-center gap-2.5 border-b border-white/10">
-            <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white/10 border border-white/20 text-teal-300 text-[11px] font-extrabold tracking-tight">
-              DM
-            </span>
-            <span className="text-lg font-bold tracking-tight font-display">
-              DriveMithra Ops
-            </span>
-          </div>
-          <nav className="p-3 flex lg:flex-col gap-1 overflow-x-auto">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = section === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setSection(item.id);
-                    setStatusFilter('all');
-                  }}
-                  className={`flex items-center gap-3 px-3.5 h-11 rounded-xl text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#1D4ED8] text-white'
-                      : 'text-slate-300 hover:text-white hover:bg-white/10'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="p-4 border-t border-white/10 space-y-2">
-          <p className="text-xs text-slate-300 truncate">{firebaseUser?.email}</p>
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              className="w-full"
-              onClick={() => setActivePortal('customer')}
-            >
-              Customer
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="w-full"
-              onClick={() => setActivePortal('driver')}
-            >
-              Driver
-            </Button>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full text-slate-200 hover:bg-white/10 hover:text-white"
-            onClick={() => setActivePortal('onboarding')}
-          >
-            Registration / Portals
-          </Button>
-          <Button variant="ghost" size="sm" className="w-full text-slate-200 hover:bg-white/10 hover:text-white" onClick={signOut}>
-            Sign Out
+    <WorkspaceShell
+      workspace="admin"
+      workspaceSubtitle="Admin Console"
+      navItems={navItems}
+      activeId={section}
+      onSelectNav={(id) => {
+        setSection(id);
+        setStatusFilter('all');
+      }}
+      pageTitle={activeNavLabel}
+      breadcrumbs={['DriveMithra', 'Admin', activeNavLabel]}
+      userEmail={firebaseUser?.email}
+      userRoleLabel="Platform Administrator"
+      authorizedWorkspaces={['admin', 'operations', 'owner', 'developer', 'customer', 'driver']}
+      onSwitchWorkspace={(target) => setActivePortal(target)}
+      onSignOut={() => void signOut()}
+      onRefresh={() => void loadAll()}
+      searchValue={searchTerm}
+      onSearchChange={setSearchTerm}
+      searchPlaceholder="Search bookings, drivers..."
+      headerActions={
+        <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton compact />
+          <Button variant="secondary" size="sm" onClick={handleSeedDefaults} disabled={seeding}>
+            <Database className="w-4 h-4" />
+            <span className="hidden xl:inline">{seeding ? 'Syncing...' : 'Sync Hyderabad Defaults'}</span>
           </Button>
         </div>
-      </aside>
-
-      {/* Main Operations Viewport */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Breadcrumb Bar */}
-        <header className="bg-white border-b border-slate-200 px-6 h-16 flex items-center justify-between gap-6">
-          <div className="text-sm text-slate-500 whitespace-nowrap">
-            <span>DriveMithra Admin</span>
-            <span className="mx-2">/</span>
-            <span className="font-semibold text-[#0B1F3A] capitalize">{section}</span>
-          </div>
-          <div className="flex items-center gap-3 shrink-0">
-            <PWAInstallButton compact />
-            <Button variant="secondary" size="sm" onClick={handleSeedDefaults} disabled={seeding}>
-              <Database className="w-4 h-4" />
-              {seeding ? 'Syncing...' : 'Sync Hyderabad Defaults'}
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => void loadAll()}>
-              Refresh
-            </Button>
-          </div>
-        </header>
-
-        <main className="p-6 space-y-6 max-w-7xl w-full">
+      }
+    >
+        <div className="space-y-6">
           {error ? <ErrorBanner message={error} onDismiss={() => setError(null)} /> : null}
 
           {loading ? (
@@ -899,19 +836,19 @@ export function AdminDashboard() {
                   <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-4">
                     <Card>
                       <p className="text-xs text-slate-500">Customers</p>
-                      <p className="text-2xl font-bold font-mono tabular-nums text-[#0B1F3A] mt-1">
+                      <p className="text-2xl font-bold font-mono tabular-nums text-[#14243A] mt-1">
                         {customerCount}
                       </p>
                     </Card>
                     <Card>
                       <p className="text-xs text-slate-500">Total Drivers</p>
-                      <p className="text-2xl font-bold font-mono tabular-nums text-[#0B1F3A] mt-1">
+                      <p className="text-2xl font-bold font-mono tabular-nums text-[#14243A] mt-1">
                         {drivers.length}
                       </p>
                     </Card>
                     <Card>
                       <p className="text-xs text-slate-500">Verified Drivers</p>
-                      <p className="text-2xl font-bold font-mono tabular-nums text-[#0D9488] mt-1">
+                      <p className="text-2xl font-bold font-mono tabular-nums text-[#12A89D] mt-1">
                         {verifiedDriversCount}
                       </p>
                     </Card>
@@ -923,13 +860,13 @@ export function AdminDashboard() {
                     </Card>
                     <Card>
                       <p className="text-xs text-slate-500">Online Now</p>
-                      <p className="text-2xl font-bold font-mono tabular-nums text-[#1D4ED8] mt-1">
+                      <p className="text-2xl font-bold font-mono tabular-nums text-[#12A89D] mt-1">
                         {onlineDriversCount}
                       </p>
                     </Card>
                     <Card>
                       <p className="text-xs text-slate-500">Active Bookings</p>
-                      <p className="text-2xl font-bold font-mono tabular-nums text-[#0B1F3A] mt-1">
+                      <p className="text-2xl font-bold font-mono tabular-nums text-[#14243A] mt-1">
                         {activeBookingsCount}
                       </p>
                     </Card>
@@ -937,7 +874,7 @@ export function AdminDashboard() {
                       <p className="text-xs text-slate-500">Open SOS Alerts</p>
                       <p
                         className={`text-2xl font-bold font-mono tabular-nums mt-1 ${
-                          openIncidentsCount > 0 ? 'text-red-700' : 'text-[#0D9488]'
+                          openIncidentsCount > 0 ? 'text-red-700' : 'text-[#12A89D]'
                         }`}
                       >
                         {openIncidentsCount}
@@ -947,7 +884,7 @@ export function AdminDashboard() {
                       <p className="text-xs text-slate-500">Open Tickets</p>
                       <p
                         className={`text-2xl font-bold font-mono tabular-nums mt-1 ${
-                          openTicketsCount > 0 ? 'text-amber-700' : 'text-[#0B1F3A]'
+                          openTicketsCount > 0 ? 'text-amber-700' : 'text-[#14243A]'
                         }`}
                       >
                         {openTicketsCount}
@@ -959,19 +896,19 @@ export function AdminDashboard() {
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                     <Card>
                       <p className="text-xs text-slate-500">Captured Revenue (INR)</p>
-                      <p className="text-2xl font-bold font-mono tabular-nums text-[#0B1F3A] mt-1">
+                      <p className="text-2xl font-bold font-mono tabular-nums text-[#14243A] mt-1">
                         {formatInr(totalCapturedRevenueInr)}
                       </p>
                     </Card>
                     <Card>
                       <p className="text-xs text-slate-500">Platform Commission</p>
-                      <p className="text-2xl font-bold font-mono tabular-nums text-[#0D9488] mt-1">
+                      <p className="text-2xl font-bold font-mono tabular-nums text-[#12A89D] mt-1">
                         {formatInr(totalCommissionInr)}
                       </p>
                     </Card>
                     <Card>
                       <p className="text-xs text-slate-500">Driver Net Credited</p>
-                      <p className="text-2xl font-bold font-mono tabular-nums text-[#1D4ED8] mt-1">
+                      <p className="text-2xl font-bold font-mono tabular-nums text-[#12A89D] mt-1">
                         {formatInr(totalDriverNetEarningsInr)}
                       </p>
                     </Card>
@@ -990,8 +927,8 @@ export function AdminDashboard() {
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <Card>
                       <div className="flex items-center gap-2 mb-4">
-                        <ShieldCheck className="w-5 h-5 text-[#0D9488]" />
-                        <h2 className="text-base font-semibold text-[#0B1F3A]">
+                        <ShieldCheck className="w-5 h-5 text-[#12A89D]" />
+                        <h2 className="text-base font-semibold text-[#14243A]">
                           Platform Infrastructure Checklist
                         </h2>
                       </div>
@@ -1025,15 +962,15 @@ export function AdminDashboard() {
                     <Card>
                       <div className="flex items-center justify-between mb-4">
                         <div className="flex items-center gap-2">
-                          <Activity className="w-5 h-5 text-[#1D4ED8]" />
-                          <h2 className="text-base font-semibold text-[#0B1F3A]">
+                          <Activity className="w-5 h-5 text-[#12A89D]" />
+                          <h2 className="text-base font-semibold text-[#14243A]">
                             Pending Driver Approvals
                           </h2>
                         </div>
                         <button
                           type="button"
                           onClick={() => setSection('drivers')}
-                          className="text-xs font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+                          className="text-xs font-semibold text-[#12A89D] hover:underline cursor-pointer"
                         >
                           Open Queue
                         </button>
@@ -1116,7 +1053,7 @@ export function AdminDashboard() {
                           onClick={() => setStatusFilter(st)}
                           className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize cursor-pointer ${
                             statusFilter === st
-                              ? 'bg-white text-[#0B1F3A] shadow-xs'
+                              ? 'bg-white text-[#14243A] shadow-xs'
                               : 'text-slate-600'
                           }`}
                         >
@@ -1311,7 +1248,7 @@ export function AdminDashboard() {
                           onClick={() => setStatusFilter(st)}
                           className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize cursor-pointer ${
                             statusFilter === st
-                              ? 'bg-white text-[#0B1F3A] shadow-xs'
+                              ? 'bg-white text-[#14243A] shadow-xs'
                               : 'text-slate-600'
                           }`}
                         >
@@ -1331,7 +1268,7 @@ export function AdminDashboard() {
                         header: 'Reference',
                         render: (b) => (
                           <div>
-                            <p className="font-mono text-xs font-semibold text-[#0B1F3A]">
+                            <p className="font-mono text-xs font-semibold text-[#14243A]">
                               {b.bookingReference}
                             </p>
                             <p className="text-[11px] text-slate-500 capitalize">
@@ -1461,7 +1398,7 @@ export function AdminDashboard() {
                       header: 'Type & Severity',
                       render: (i) => (
                         <div>
-                          <p className="text-xs font-semibold text-[#0B1F3A] uppercase">
+                          <p className="text-xs font-semibold text-[#14243A] uppercase">
                             {i.incidentType.replace('_', ' ')}
                           </p>
                           <p className="text-[11px] text-red-700 capitalize">{i.severity}</p>
@@ -1695,7 +1632,7 @@ export function AdminDashboard() {
                 <div className="space-y-6">
                   <Card className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-semibold text-[#0B1F3A]">
+                      <h2 className="text-base font-semibold text-[#14243A]">
                         Razorpay Gateway & Customer Payment Ledger
                       </h2>
                       <p className="text-xs text-slate-500">
@@ -1714,13 +1651,13 @@ export function AdminDashboard() {
                     <div className="flex items-center gap-4 text-xs tabular-nums">
                       <span>
                         Captured:{' '}
-                        <strong className="font-mono text-[#0B1F3A]">
+                        <strong className="font-mono text-[#14243A]">
                           {formatInr(totalCapturedRevenueInr)}
                         </strong>
                       </span>
                       <span>
                         Commission:{' '}
-                        <strong className="font-mono text-[#0D9488]">
+                        <strong className="font-mono text-[#12A89D]">
                           {formatInr(totalCommissionInr)}
                         </strong>
                       </span>
@@ -1738,7 +1675,7 @@ export function AdminDashboard() {
                         header: 'Booking / Receipt',
                         render: (p) => (
                           <div>
-                            <p className="font-mono text-xs font-semibold text-[#0B1F3A]">
+                            <p className="font-mono text-xs font-semibold text-[#14243A]">
                               {p.bookingReference}
                             </p>
                             <p className="text-[11px] font-mono text-slate-500">
@@ -1823,7 +1760,7 @@ export function AdminDashboard() {
                   />
 
                   <div className="space-y-2">
-                    <h2 className="text-base font-semibold text-[#0B1F3A]">
+                    <h2 className="text-base font-semibold text-[#14243A]">
                       Customer Refund Queue ({refunds.length})
                     </h2>
                     <DataTable
@@ -1837,7 +1774,7 @@ export function AdminDashboard() {
                           header: 'Booking / Refund ID',
                           render: (r) => (
                             <div>
-                              <p className="font-mono text-xs font-semibold text-[#0B1F3A]">
+                              <p className="font-mono text-xs font-semibold text-[#14243A]">
                                 {r.bookingReference}
                               </p>
                               <p className="text-[11px] font-mono text-slate-500">{r.refundId}</p>
@@ -1903,7 +1840,7 @@ export function AdminDashboard() {
                 <div className="space-y-6">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-semibold text-[#0B1F3A]">
+                      <h2 className="text-base font-semibold text-[#14243A]">
                         Chauffeur Payout Settlement Queue
                       </h2>
                       <p className="text-xs text-slate-500">
@@ -1962,7 +1899,7 @@ export function AdminDashboard() {
                         header: 'Amount',
                         align: 'right',
                         render: (p) => (
-                          <span className="font-mono font-bold text-[#0B1F3A] tabular-nums">
+                          <span className="font-mono font-bold text-[#14243A] tabular-nums">
                             {formatInr(p.amount)}
                           </span>
                         ),
@@ -2015,7 +1952,7 @@ export function AdminDashboard() {
                   />
 
                   <div className="space-y-2">
-                    <h2 className="text-base font-semibold text-[#0B1F3A]">
+                    <h2 className="text-base font-semibold text-[#14243A]">
                       Driver Earnings Ledger ({driverEarnings.length})
                     </h2>
                     <DataTable
@@ -2028,7 +1965,7 @@ export function AdminDashboard() {
                           key: 'booking',
                           header: 'Booking',
                           render: (e) => (
-                            <span className="font-mono text-xs font-semibold text-[#0B1F3A]">
+                            <span className="font-mono text-xs font-semibold text-[#14243A]">
                               {e.bookingReference}
                             </span>
                           ),
@@ -2063,7 +2000,7 @@ export function AdminDashboard() {
                           header: 'Net',
                           align: 'right',
                           render: (e) => (
-                            <span className="font-mono font-bold text-[#0D9488]">
+                            <span className="font-mono font-bold text-[#12A89D]">
                               {formatInr(e.netEarnings)}
                             </span>
                           ),
@@ -2089,7 +2026,7 @@ export function AdminDashboard() {
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     <Card>
                       <p className="text-xs text-slate-500">Live Dispatch Queue</p>
-                      <p className="text-2xl font-bold font-mono text-[#0B1F3A] mt-1">
+                      <p className="text-2xl font-bold font-mono text-[#14243A] mt-1">
                         {
                           liveOpsBookings.filter((b) =>
                             ['requested', 'matching'].includes(b.bookingStatus),
@@ -2099,7 +2036,7 @@ export function AdminDashboard() {
                     </Card>
                     <Card>
                       <p className="text-xs text-slate-500">Active Chauffeur Trips</p>
-                      <p className="text-2xl font-bold font-mono text-[#0D9488] mt-1">
+                      <p className="text-2xl font-bold font-mono text-[#12A89D] mt-1">
                         {
                           liveOpsBookings.filter((b) =>
                             ['accepted', 'driver_arriving', 'arrived', 'in_progress'].includes(
@@ -2111,7 +2048,7 @@ export function AdminDashboard() {
                     </Card>
                     <Card>
                       <p className="text-xs text-slate-500">Online Verified Drivers</p>
-                      <p className="text-2xl font-bold font-mono text-[#1D4ED8] mt-1">
+                      <p className="text-2xl font-bold font-mono text-[#12A89D] mt-1">
                         {onlineDriversCount}
                       </p>
                     </Card>
@@ -2119,7 +2056,7 @@ export function AdminDashboard() {
                       <p className="text-xs text-slate-500">Flagged SOS Alerts</p>
                       <p
                         className={`text-2xl font-bold font-mono mt-1 ${
-                          openIncidentsCount > 0 ? 'text-red-700' : 'text-[#0D9488]'
+                          openIncidentsCount > 0 ? 'text-red-700' : 'text-[#12A89D]'
                         }`}
                       >
                         {openIncidentsCount}
@@ -2138,7 +2075,7 @@ export function AdminDashboard() {
                         header: 'Booking',
                         render: (b) => (
                           <div>
-                            <p className="font-mono text-xs font-semibold text-[#0B1F3A]">
+                            <p className="font-mono text-xs font-semibold text-[#14243A]">
                               {b.bookingReference}
                             </p>
                             <p className="text-[11px] text-slate-500 capitalize">
@@ -2170,7 +2107,7 @@ export function AdminDashboard() {
                               {b.assignedDriverName || 'Awaiting Acceptance'}
                             </p>
                             {b.preferredDriverName && !b.assignedDriverId ? (
-                              <p className="text-[11px] text-[#1D4ED8]">
+                              <p className="text-[11px] text-[#12A89D]">
                                 Preferred: {b.preferredDriverName}
                               </p>
                             ) : null}
@@ -2229,7 +2166,7 @@ export function AdminDashboard() {
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-semibold text-[#0B1F3A]">
+                      <h2 className="text-base font-semibold text-[#14243A]">
                         Customer Reviews & Moderation ({reviews.length})
                       </h2>
                       <p className="text-xs text-slate-500">
@@ -2250,7 +2187,7 @@ export function AdminDashboard() {
                           onClick={() => setReviewFilter(key)}
                           className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
                             reviewFilter === key
-                              ? 'bg-white text-[#0B1F3A] shadow-xs'
+                              ? 'bg-white text-[#14243A] shadow-xs'
                               : 'text-slate-600'
                           }`}
                         >
@@ -2271,7 +2208,7 @@ export function AdminDashboard() {
                         header: 'Booking / Chauffeur',
                         render: (r) => (
                           <div>
-                            <p className="font-mono text-xs font-semibold text-[#0B1F3A]">
+                            <p className="font-mono text-xs font-semibold text-[#14243A]">
                               {r.bookingReference}
                             </p>
                             <p className="text-xs text-slate-600">
@@ -2337,7 +2274,7 @@ export function AdminDashboard() {
                   <Card className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <h2 className="text-base font-semibold text-[#0B1F3A]">
+                        <h2 className="text-base font-semibold text-[#14243A]">
                           Hyderabad Operations Analytics & CSV Exports
                         </h2>
                         <p className="text-xs text-slate-500">
@@ -2465,13 +2402,13 @@ export function AdminDashboard() {
                   <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
                     <Card>
                       <p className="text-xs text-slate-500">Filtered Bookings</p>
-                      <p className="text-2xl font-bold font-mono text-[#0B1F3A] mt-1">
+                      <p className="text-2xl font-bold font-mono text-[#14243A] mt-1">
                         {analyticsReport.totalBookings}
                       </p>
                     </Card>
                     <Card>
                       <p className="text-xs text-slate-500">Completion Rate</p>
-                      <p className="text-2xl font-bold font-mono text-[#0D9488] mt-1">
+                      <p className="text-2xl font-bold font-mono text-[#12A89D] mt-1">
                         {analyticsReport.completionRatePercent}%
                       </p>
                     </Card>
@@ -2483,26 +2420,26 @@ export function AdminDashboard() {
                     </Card>
                     <Card>
                       <p className="text-xs text-slate-500">Gross Booking Value</p>
-                      <p className="text-xl font-bold font-mono text-[#0B1F3A] mt-1">
+                      <p className="text-xl font-bold font-mono text-[#14243A] mt-1">
                         {formatInr(analyticsReport.grossBookingValueInr)}
                       </p>
                     </Card>
                     <Card>
                       <p className="text-xs text-slate-500">Captured Revenue</p>
-                      <p className="text-xl font-bold font-mono text-[#1D4ED8] mt-1">
+                      <p className="text-xl font-bold font-mono text-[#12A89D] mt-1">
                         {formatInr(analyticsReport.capturedRevenueInr)}
                       </p>
                     </Card>
                     <Card>
                       <p className="text-xs text-slate-500">Platform Commission</p>
-                      <p className="text-xl font-bold font-mono text-[#0D9488] mt-1">
+                      <p className="text-xl font-bold font-mono text-[#12A89D] mt-1">
                         {formatInr(analyticsReport.platformCommissionInr)}
                       </p>
                     </Card>
                   </div>
 
                   <div className="space-y-2">
-                    <h3 className="text-sm font-semibold text-[#0B1F3A]">
+                    <h3 className="text-sm font-semibold text-[#14243A]">
                       Driver Performance ({analyticsReport.driverPerformance.length})
                     </h3>
                     <DataTable
@@ -2550,7 +2487,7 @@ export function AdminDashboard() {
                           header: 'Net Credited',
                           align: 'right',
                           render: (r) => (
-                            <span className="font-mono font-bold text-[#0D9488]">
+                            <span className="font-mono font-bold text-[#12A89D]">
                               {formatInr(r.netEarningsInr)}
                             </span>
                           ),
@@ -2561,7 +2498,7 @@ export function AdminDashboard() {
 
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <div className="space-y-2">
-                      <h3 className="text-sm font-semibold text-[#0B1F3A]">
+                      <h3 className="text-sm font-semibold text-[#14243A]">
                         Customer Activity ({analyticsReport.customerActivity.length})
                       </h3>
                       <DataTable
@@ -2589,7 +2526,7 @@ export function AdminDashboard() {
                             header: 'Captured Spend',
                             align: 'right',
                             render: (c) => (
-                              <span className="font-mono font-semibold text-[#0B1F3A]">
+                              <span className="font-mono font-semibold text-[#14243A]">
                                 {formatInr(c.totalSpendInr)}
                               </span>
                             ),
@@ -2599,7 +2536,7 @@ export function AdminDashboard() {
                     </div>
 
                     <div className="space-y-2">
-                      <h3 className="text-sm font-semibold text-[#0B1F3A]">
+                      <h3 className="text-sm font-semibold text-[#14243A]">
                         Hyderabad Zone Breakdown ({analyticsReport.zoneBreakdown.length})
                       </h3>
                       <DataTable
@@ -2627,7 +2564,7 @@ export function AdminDashboard() {
                             header: 'Gross Value',
                             align: 'right',
                             render: (z) => (
-                              <span className="font-mono font-semibold text-[#0B1F3A]">
+                              <span className="font-mono font-semibold text-[#14243A]">
                                 {formatInr(z.grossFareInr)}
                               </span>
                             ),
@@ -2643,7 +2580,7 @@ export function AdminDashboard() {
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                   <Card className="lg:col-span-5 space-y-4">
                     <div>
-                      <h2 className="text-base font-semibold text-[#0B1F3A]">
+                      <h2 className="text-base font-semibold text-[#14243A]">
                         Platform Application Settings
                       </h2>
                       <p className="text-xs text-slate-500">
@@ -2740,9 +2677,9 @@ export function AdminDashboard() {
                   <Card className="lg:col-span-7 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
-                        <Tag className="w-5 h-5 text-[#1D4ED8]" />
+                        <Tag className="w-5 h-5 text-[#12A89D]" />
                         <div>
-                          <h2 className="text-base font-semibold text-[#0B1F3A]">
+                          <h2 className="text-base font-semibold text-[#14243A]">
                             Promotional Campaigns ({promoCampaigns.length})
                           </h2>
                           <p className="text-xs text-slate-500">
@@ -2768,7 +2705,7 @@ export function AdminDashboard() {
                           >
                             <div>
                               <div className="flex items-center gap-2">
-                                <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-blue-50 text-[#1D4ED8] border border-blue-200">
+                                <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-blue-50 text-[#12A89D] border border-blue-200">
                                   {promo.code}
                                 </span>
                                 <span className="text-sm font-semibold text-slate-900">
@@ -2838,8 +2775,7 @@ export function AdminDashboard() {
               ) : null}
             </>
           )}
-        </main>
-      </div>
+        </div>
 
       {/* Pricing Editor Modal (Full Controls) */}
       <Modal
@@ -3195,7 +3131,7 @@ export function AdminDashboard() {
                 Saved Addresses: {inspectCustomerProfile?.savedAddresses?.length ?? 0}
               </p>
               {inspectCustomerUser ? (
-                <p className="text-xs font-medium text-[#0B1F3A] pt-1">
+                <p className="text-xs font-medium text-[#14243A] pt-1">
                   Bookings: {bookings.filter((b) => b.customerId === inspectCustomerUser.uid).length}{' '}
                   · Captured Spend:{' '}
                   {formatInr(
@@ -3305,102 +3241,21 @@ export function AdminDashboard() {
         ) : null}
       </Modal>
 
-      {/* Booking Details & Audit Timeline Modal */}
-      <Modal
-        open={Boolean(inspectBooking)}
-        title={`Booking Timeline: ${inspectBooking?.bookingReference ?? ''}`}
+      {/* Unified 8-Tab Booking Details Modal (DriveMithra 2.0) */}
+      <BookingDetailModal
+        booking={inspectBooking}
         onClose={() => setInspectBooking(null)}
-      >
-        {inspectBooking ? (
-          <div className="space-y-4 text-sm">
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-xs">
-              <p className="font-semibold text-slate-900">
-                {inspectBooking.vehicleSummary} ·{' '}
-                <span className="capitalize">{inspectBooking.bookingStatus.replace('_', ' ')}</span>
-              </p>
-              <p className="text-slate-600">Pickup: {inspectBooking.pickupAddress}</p>
-              {inspectBooking.destinationAddress ? (
-                <p className="text-slate-600">Destination: {inspectBooking.destinationAddress}</p>
-              ) : null}
-              <p className="text-slate-500">
-                Driver: {inspectBooking.assignedDriverName || 'Unassigned'} · Fare:{' '}
-                {formatInr(inspectBooking.finalFare ?? inspectBooking.estimatedFare)}
-                {inspectBooking.actualDurationMinutes
-                  ? ` (${inspectBooking.actualDurationMinutes} mins final)`
-                  : ''}
-              </p>
-              <p className="text-slate-500">
-                Pickup OTP: {inspectBooking.otpVerified ? 'Verified' : 'Pending'} · Handover:{' '}
-                {inspectBooking.handoverConfirmedByDriver ? 'Driver OK' : 'Pending'} /{' '}
-                {inspectBooking.handoverConfirmedByCustomer ? 'Customer OK' : 'Pending'}
-              </p>
-            </div>
-
-            {inspectBooking.assignedDriverId &&
-            ['accepted', 'driver_arriving', 'arrived', 'in_progress'].includes(
-              inspectBooking.bookingStatus,
-            ) ? (
-              <div>
-                <p className="text-xs font-semibold text-slate-700 mb-2">
-                  Live Chauffeur Tracking
-                </p>
-                <LiveTripMap
-                  bookingReference={inspectBooking.bookingReference}
-                  bookingStatus={inspectBooking.bookingStatus}
-                  pickupAddress={inspectBooking.pickupAddress}
-                  pickupCoords={{
-                    lat: inspectBooking.pickupLat ?? 17.385,
-                    lng: inspectBooking.pickupLng ?? 78.4867,
-                  }}
-                  destinationAddress={inspectBooking.destinationAddress}
-                  destinationCoords={
-                    inspectBooking.destinationLat !== undefined &&
-                    inspectBooking.destinationLng !== undefined
-                      ? {
-                          lat: inspectBooking.destinationLat,
-                          lng: inspectBooking.destinationLng,
-                        }
-                      : undefined
-                  }
-                  driverName={inspectBooking.assignedDriverName}
-                  driverLocation={inspectBookingDriverLoc}
-                  etaMinutes={inspectBooking.driverEtaMinutes}
-                  distanceKm={inspectBooking.driverDistanceKm}
-                  heightClassName="h-[220px]"
-                />
-              </div>
-            ) : null}
-
-            <div>
-              <p className="text-xs font-semibold text-slate-700 mb-2">State Transition History</p>
-              {inspectBookingLoading ? (
-                <LoadingSkeleton rows={3} />
-              ) : inspectBookingEvents.length === 0 ? (
-                <p className="text-xs text-slate-500">No transition events recorded yet.</p>
-              ) : (
-                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                  {inspectBookingEvents.map((ev) => (
-                    <div
-                      key={ev.eventId}
-                      className="p-2.5 rounded-xl border border-slate-200 text-xs flex items-start justify-between gap-2"
-                    >
-                      <div>
-                        <p className="font-medium text-slate-900">
-                          {ev.fromStatus || 'init'} → {ev.toStatus}
-                        </p>
-                        <p className="text-slate-500">{ev.note}</p>
-                      </div>
-                      <span className="font-mono text-[11px] uppercase text-slate-400">
-                        {ev.actorRole}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        ) : null}
-      </Modal>
+        users={users}
+        drivers={drivers}
+        payments={payments}
+        refunds={refunds}
+        tickets={tickets}
+        incidents={incidents}
+        onAssignDriver={(b) => {
+          setInspectBooking(null);
+          openManualAssignModal(b);
+        }}
+      />
 
       {/* Emergency SOS / Safety Incident Response Modal */}
       <Modal
@@ -3428,7 +3283,7 @@ export function AdminDashboard() {
                     href={`https://www.google.com/maps?q=${activeIncident.latitude},${activeIncident.longitude}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="font-mono font-semibold text-[#1D4ED8] underline"
+                    className="font-mono font-semibold text-[#12A89D] underline"
                   >
                     Open Reported GPS ({activeIncident.latitude.toFixed(5)},{' '}
                     {activeIncident.longitude.toFixed(5)})
@@ -3563,7 +3418,7 @@ export function AdminDashboard() {
         {activeRefund ? (
           <div className="space-y-4 text-sm">
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-              <p className="font-semibold text-[#0B1F3A]">
+              <p className="font-semibold text-[#14243A]">
                 Refund Amount: {formatInr(activeRefund.amount)} · Status: {activeRefund.status}
               </p>
               <p className="text-slate-600">Payment ID: {activeRefund.paymentId}</p>
@@ -3636,7 +3491,7 @@ export function AdminDashboard() {
         {activePayout ? (
           <div className="space-y-4 text-sm">
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-              <p className="font-semibold text-[#0B1F3A]">
+              <p className="font-semibold text-[#14243A]">
                 Amount: {formatInr(activePayout.amount)} · {activePayout.payoutMethod.toUpperCase()}
               </p>
               <p className="text-slate-600">Account / UPI Hint: {activePayout.accountHint}</p>
@@ -3709,7 +3564,7 @@ export function AdminDashboard() {
         {activeReview ? (
           <div className="space-y-4 text-sm">
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-              <p className="font-semibold text-[#0B1F3A]">
+              <p className="font-semibold text-[#14243A]">
                 {activeReview.customerName} → {activeReview.driverName} ({activeReview.rating}★)
               </p>
               <p className="text-slate-700">“{activeReview.comment}”</p>
@@ -3885,6 +3740,6 @@ export function AdminDashboard() {
           </div>
         </form>
       </Modal>
-    </div>
+    </WorkspaceShell>
   );
 }

@@ -23,7 +23,7 @@ import {
   registerCustomerAccount,
   registerDriverAccount,
 } from '../services/firestore';
-import type { UserProfile, UserRole } from '../types/domain';
+import type { PortalWorkspaceId, UserProfile } from '../types/domain';
 
 const BOOTSTRAP_ADMIN_EMAIL = 'tharurs990@gmail.com';
 const EMAIL_LINK_STORAGE_KEY = 'drivemithra_pending_email_signin';
@@ -34,8 +34,8 @@ interface AuthContextValue {
   userProfile: UserProfile | null;
   isAdmin: boolean;
   needsEmailVerification: boolean;
-  activePortal: UserRole | 'onboarding' | null;
-  setActivePortal: (portal: UserRole | 'onboarding' | null) => void;
+  activePortal: PortalWorkspaceId | null;
+  setActivePortal: (portal: PortalWorkspaceId | null) => void;
   authError: string | null;
   clearAuthError: () => void;
   signInWithGoogle: () => Promise<void>;
@@ -129,7 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [activePortal, setActivePortal] = useState<UserRole | 'onboarding' | null>(null);
+  const [activePortal, setActivePortal] = useState<PortalWorkspaceId | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [otpSent, setOtpSent] = useState(false);
   const [pendingEmailLinkCompletion, setPendingEmailLinkCompletion] = useState(false);
@@ -170,7 +170,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsAdmin(adminAuthorized);
 
     if (profile) {
-      setActivePortal(profile.role);
+      setActivePortal(
+        profile.role === 'super_admin' || profile.role === 'admin' ? 'admin' : profile.role,
+      );
     } else if (adminAuthorized) {
       setActivePortal('onboarding');
     } else {

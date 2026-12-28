@@ -2,6 +2,7 @@ import express from 'express';
 import { z } from 'zod';
 import {
   createRateLimiter,
+  getRateBucketCountForTests,
   requireFirebaseAuth,
   type AuthenticatedRequest,
 } from '../middleware/auth.ts';
@@ -758,4 +759,68 @@ apiRouter.post(
   },
 );
 
+function isVerifiedAdminRequest(req: AuthenticatedRequest): boolean {
+  const configuredAdminEmail = (process.env.BOOTSTRAP_ADMIN_EMAIL || 'tharurs990@gmail.com')
+    .trim()
+    .toLowerCase();
+  return (
+    req.authUser?.email?.toLowerCase() === configuredAdminEmail &&
+    req.authUser?.emailVerified === true
+  );
+}
 
+apiRouter.get(
+  '/system/diagnostics',
+  estimateLimiter,
+  requireFirebaseAuth,
+  (req: AuthenticatedRequest, res) => {
+    if (!isVerifiedAdminRequest(req)) {
+      res.status(403).json({
+        error: {
+          code: 'FORBIDDEN',
+          message: 'Verified admin access is required for system diagnostics.',
+        },
+      });
+      return;
+    }
+
+    const mem = process.memoryUsage();
+    const rzpStatus = getRazorpayConfigStatus();
+    const mapsServerKeyPresent = Boolean(process.env.GOOGLE_MAPS_API_KEY?.trim());
+    const mapsClientKeyPresent = Boolean(process.env.VITE_GOOGLE_MAPS_API_KEY?.trim());
+    const webhookSecretConfigured = Boolean(process.env.RAZORPAY_WEBHOOK_SECRET?.trim());
+    const tripShareSecretConfigured = Boolean(process.env.TRIP_SHARE_SECRET?.trim());
+
+    res.json({
+      service: 'drivemithra-platform-api',
+      environment: process.env.NODE_ENV || 'development',
+      nodeVersion: process.version,
+      uptimeSeconds: Math.round(process.uptime()),
+      memory: {
+        rssMb: Math.round((mem.rss / (1024 * 1024)) * 10) / 10,
+        heapUsedMb: Math.round((mem.heapUsed / (1024 * 1024)) * 10) / 10,
+        heapTotalMb: Math.round((mem.heapTotal / (1024 * 1024)) * 10) / 10,
+      },
+      rateLimiter: {
+        activeBuckets: getRateBucketCountForTests(),
+        maxBuckets: 2000,
+      },
+      integrations: {
+        firebaseAuthVerified: true,
+        firestoreConfigured: true,
+        googleMapsServerConfigured: mapsServerKeyPresent,
+        googleMapsClientConfigured: mapsClientKeyPresent,
+        razorpayConfigured: rzpStatus.configured,
+        razorpayMode: rzpStatus.mode,
+        razorpayWebhookSecretConfigured: webhookSecretConfigured,
+        tripShareSigningConfigured: tripShareSecretConfigured,
+      },
+      security: {
+        secretExposureProtection: 'masked_booleans_only',
+        adminAuthMode: 'firebase_id_token_verified',
+        webhookHmacEnforced: webhookSecretConfigured,
+      },
+      timestamp: new Date().toISOString(),
+    });
+  },
+);

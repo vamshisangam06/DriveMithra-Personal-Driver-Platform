@@ -1,5 +1,14 @@
 export type UserRole = 'customer' | 'driver' | 'admin' | 'super_admin';
 
+export type PortalWorkspaceId =
+  | 'customer'
+  | 'driver'
+  | 'operations'
+  | 'owner'
+  | 'admin'
+  | 'developer'
+  | 'onboarding';
+
 export type AccountStatus = 'active' | 'suspended' | 'pending_verification';
 
 export type DriverVerificationStatus =

@@ -120,6 +120,7 @@ import type {
   LocationSuggestion,
   NotificationRecord,
   PaymentRecord,
+  PortalWorkspaceId,
   PricingRule,
   PromotionalCampaign,
   RefundRecord,
@@ -143,8 +144,10 @@ import {
   Modal,
   StatusLabel,
 } from '../components/ui/Primitives';
+import { WorkspaceShell, type WorkspaceNavItem } from '../components/workspace/WorkspaceShell';
 
 type CustomerTab = 'home' | 'bookings' | 'vehicles' | 'circle' | 'profile';
+type CustomerNavId = CustomerTab | 'active_trip' | 'payments';
 
 const BOOKING_TYPES: { value: BookingCategory; label: string; defaultHours: number }[] = [
   { value: 'hourly', label: 'Hourly', defaultHours: 3 },
@@ -161,6 +164,9 @@ export function CustomerDashboard() {
   const uid = firebaseUser?.uid ?? '';
 
   const [tab, setTab] = useState<CustomerTab>('home');
+  const [activeNav, setActiveNav] = useState<CustomerNavId>('home');
+  const [bookingFilter, setBookingFilter] = useState<'all' | 'active' | 'completed' | 'cancelled'>('all');
+  const [bookingSearch, setBookingSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(null);
@@ -1241,7 +1247,7 @@ export function CustomerDashboard() {
           bookingId: booking.bookingId,
           bookingReference: booking.bookingReference,
         },
-        theme: { color: '#0B1F3A' },
+        theme: { color: '#14243A' },
         handler: async (response: {
           razorpay_order_id: string;
           razorpay_payment_id: string;
@@ -1329,57 +1335,157 @@ export function CustomerDashboard() {
     return 'info';
   };
 
+  const activeBookingCount = bookings.filter((b) =>
+    ['requested', 'matching', 'accepted', 'driver_arriving', 'arrived', 'in_progress'].includes(
+      b.bookingStatus,
+    ),
+  ).length;
+  const unreadNotifCount = notifications.filter((n) => !n.read).length;
+
+  const customerNavItems: WorkspaceNavItem<CustomerNavId>[] = [
+    { id: 'home', label: 'Book a Driver', group: 'Trips', icon: Home },
+    {
+      id: 'active_trip',
+      label: 'Active Trip',
+      group: 'Trips',
+      icon: MapPin,
+      badge: activeTrackableBooking ? 1 : 0,
+    },
+    {
+      id: 'bookings',
+      label: 'My Bookings',
+      group: 'Trips',
+      icon: History,
+      badge: activeBookingCount,
+    },
+    { id: 'payments', label: 'Payments & Invoices', group: 'Trips', icon: CreditCard },
+    {
+      id: 'vehicles',
+      label: 'My Vehicles',
+      group: 'Garage & Network',
+      icon: Car,
+      badge: vehicles.length,
+    },
+    { id: 'circle', label: 'Driver Circle', group: 'Garage & Network', icon: Heart },
+    {
+      id: 'profile',
+      label: 'Profile & Support',
+      group: 'Account',
+      icon: User,
+      badge: unreadNotifCount,
+    },
+  ];
+
+  const customerPageTitles: Record<CustomerTab, string> = {
+    home: activeTrackableBooking ? 'Active Trip & Book a Driver' : 'Book a Driver',
+    bookings: 'My Bookings & Invoices',
+    vehicles: 'My Vehicles',
+    circle: 'Trusted Driver Circle',
+    profile: 'My Profile & Support',
+  };
+
+  const authorizedWorkspaces: Exclude<PortalWorkspaceId, 'onboarding'>[] = isAdmin
+    ? ['customer', 'driver', 'operations', 'owner', 'admin', 'developer']
+    : ['customer'];
+
+  const handleSelectCustomerNav = (id: CustomerNavId) => {
+    setActiveNav(id);
+    if (id === 'active_trip') {
+      setTab('home');
+      window.setTimeout(() => {
+        const el = document.getElementById('customer-active-trip-section');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        else window.scrollTo({ top: 0, behavior: 'smooth' });
+      }, 60);
+      return;
+    }
+    if (id === 'payments') {
+      setTab('bookings');
+      window.setTimeout(() => {
+        document.getElementById('customer-payments-section')?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        });
+      }, 60);
+      return;
+    }
+    setTab(id);
+  };
+
+  const mobileBottomNav = (
+    <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 min-h-16 pb-[env(safe-area-inset-bottom)] bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-5 items-center">
+      {(
+        [
+          ['home', 'Book', Home],
+          ['bookings', 'Trips', History],
+          ['vehicles', 'Cars', Car],
+          ['circle', 'Circle', Heart],
+          ['profile', 'Profile', User],
+        ] as [CustomerTab, string, React.ComponentType<{ className?: string }>][]
+      ).map(([key, label, Icon]) => {
+        const active = tab === key;
+        return (
+          <button
+            key={key}
+            type="button"
+            onClick={() => {
+              setTab(key);
+              setActiveNav(key);
+            }}
+            className={`flex flex-col items-center justify-center h-full text-[11px] font-medium cursor-pointer ${
+              active ? 'text-[#12A89D]' : 'text-slate-500'
+            }`}
+          >
+            <Icon className="w-5 h-5 mb-0.5" />
+            <span>{label}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+
   return (
-    <div className="min-h-screen bg-slate-50 pb-20 md:pb-10">
-      {/* Three-Zone Top Bar */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-8">
-        <span className="inline-flex items-center gap-2 text-lg md:text-xl font-bold tracking-tight text-[#0B1F3A] whitespace-nowrap shrink-0 font-display">
-          <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#0B1F3A] text-teal-300 text-[11px] font-extrabold tracking-tight">
-            DM
-          </span>
-          <span>DriveMithra</span>
-        </span>
-
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
-          {(
-            [
-              ['home', 'Book Driver'],
-              ['bookings', 'My Trips'],
-              ['vehicles', 'My Cars'],
-              ['circle', 'Driver Circle'],
-              ['profile', 'Profile'],
-            ] as [CustomerTab, string][]
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setTab(key)}
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                tab === key
-                  ? 'text-[#0B1F3A] border-[#1D4ED8] font-semibold'
-                  : 'border-transparent hover:text-slate-900'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
-
-        <div className="flex items-center gap-2 shrink-0">
+    <WorkspaceShell
+      workspace="customer"
+      workspaceSubtitle="Customer Portal"
+      navItems={customerNavItems}
+      activeId={
+        (activeNav === 'active_trip' && tab === 'home') ||
+        (activeNav === 'payments' && tab === 'bookings')
+          ? activeNav
+          : tab
+      }
+      onSelectNav={handleSelectCustomerNav}
+      pageTitle={customerPageTitles[tab]}
+      breadcrumbs={['DriveMithra', 'Customer', customerPageTitles[tab]]}
+      userEmail={firebaseUser?.email}
+      userRoleLabel={userProfile?.fullName || 'Customer Account'}
+      authorizedWorkspaces={authorizedWorkspaces}
+      onSwitchWorkspace={(target) => setActivePortal(target)}
+      onSignOut={() => void signOut()}
+      onRefresh={() => void loadData()}
+      refreshing={loading}
+      searchValue={bookingSearch}
+      onSearchChange={(val) => {
+        setBookingSearch(val);
+        if (val.trim() && tab !== 'bookings') {
+          setTab('bookings');
+          setActiveNav('bookings');
+        }
+      }}
+      searchPlaceholder="Search booking ref, driver, pickup..."
+      headerActions={
+        <div className="flex items-center gap-2">
           <PWAInstallButton compact />
-          {isAdmin ? (
-            <Button variant="ghost" size="sm" onClick={() => setActivePortal('admin')}>
-              Admin
-            </Button>
-          ) : null}
           <Button variant="danger" size="sm" onClick={() => setSosModalOpen(true)}>
             <ShieldAlert className="w-4 h-4" />
-            SOS
+            <span className="hidden sm:inline">SOS</span>
           </Button>
         </div>
-      </header>
-
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+      }
+      bottomNav={mobileBottomNav}
+    >
+      <div className="space-y-6">
         {error ? <ErrorBanner message={error} onDismiss={() => setError(null)} /> : null}
         {systemSettings?.maintenanceNotice ? (
           <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium">
@@ -1396,7 +1502,7 @@ export function CustomerDashboard() {
           <LoadingSkeleton rows={4} />
         ) : !customerProfile && isAdmin ? (
           <Card className="max-w-lg mx-auto text-center py-8">
-            <h1 className="text-lg font-bold text-[#0B1F3A]">No Customer Profile Yet</h1>
+            <h1 className="text-lg font-bold text-[#14243A]">No Customer Profile Yet</h1>
             <p className="text-sm text-slate-600 mt-2">
               Register a Customer profile for your account to add personal vehicles and create bookings.
             </p>
@@ -1414,7 +1520,8 @@ export function CustomerDashboard() {
             {tab === 'home' ? (
               <div className="space-y-6">
                 {activeTrackableBooking ? (
-                  <CustomerLiveTrackingPanel
+                  <div id="customer-active-trip-section" className="scroll-mt-20">
+                    <CustomerLiveTrackingPanel
                     booking={activeTrackableBooking}
                     driverLocation={liveDriverLocation}
                     nowMs={nowMs}
@@ -1442,6 +1549,7 @@ export function CustomerDashboard() {
                     savingHandover={savingHandover}
                     onConfirmHandover={(b) => void handleConfirmCustomerHandover(b)}
                   />
+                  </div>
                 ) : null}
 
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -1452,7 +1560,7 @@ export function CustomerDashboard() {
                       <p className="text-xs text-slate-500">
                         Customer Portal · {userProfile?.city || 'Hyderabad'} · INR (₹)
                       </p>
-                      <h1 className="text-xl font-bold text-[#0B1F3A] mt-1">
+                      <h1 className="text-xl font-bold text-[#14243A] mt-1">
                         Request a Personal Driver
                       </h1>
                     </div>
@@ -1483,7 +1591,7 @@ export function CustomerDashboard() {
                             }}
                             className={`h-11 px-3 rounded-xl text-xs font-medium border text-left transition-colors cursor-pointer ${
                               bookingType === bt.value
-                                ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
+                                ? 'bg-[#14243A] text-white border-[#14243A]'
                                 : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
                             }`}
                           >
@@ -1515,7 +1623,7 @@ export function CustomerDashboard() {
                         <select
                           value={selectedVehicleId}
                           onChange={(e) => setSelectedVehicleId(e.target.value)}
-                          className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:border-[#1D4ED8]"
+                          className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:border-[#12A89D]"
                         >
                           {vehicles.map((v) => (
                             <option key={v.vehicleId} value={v.vehicleId}>
@@ -1543,7 +1651,7 @@ export function CustomerDashboard() {
                             setPickupArea(undefined);
                           }}
                           placeholder="Search Banjara Hills, HITEC City..."
-                          className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#1D4ED8]"
+                          className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#12A89D]"
                         />
                         {pickupFocused && (pickupSuggestions.length > 0 || (customerProfile?.savedAddresses?.length ?? 0) > 0) ? (
                           <div className="absolute left-0 right-0 top-[72px] z-20 bg-white border border-slate-200 rounded-xl shadow-lg max-h-56 overflow-y-auto divide-y divide-slate-100">
@@ -1559,7 +1667,7 @@ export function CustomerDashboard() {
                                 }}
                                 className="w-full px-3.5 py-2.5 text-left text-xs hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
                               >
-                                <Home className="w-3.5 h-3.5 text-[#0D9488] shrink-0" />
+                                <Home className="w-3.5 h-3.5 text-[#12A89D] shrink-0" />
                                 <span className="truncate font-medium text-slate-800">{saved}</span>
                               </button>
                             ))}
@@ -1576,7 +1684,7 @@ export function CustomerDashboard() {
                                 className="w-full px-3.5 py-2.5 text-left text-xs hover:bg-slate-50 flex items-center justify-between gap-2 cursor-pointer"
                               >
                                 <span className="flex items-center gap-2 truncate text-slate-800">
-                                  <MapPin className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+                                  <MapPin className="w-3.5 h-3.5 text-[#12A89D] shrink-0" />
                                   <span className="truncate">{loc.label}</span>
                                 </span>
                                 <span className="text-[11px] text-slate-400 shrink-0">{loc.zone}</span>
@@ -1599,7 +1707,7 @@ export function CustomerDashboard() {
                             setDestinationCoords(undefined);
                           }}
                           placeholder="Search HITEC City / Shamshabad RGIA"
-                          className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#1D4ED8]"
+                          className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#12A89D]"
                         />
                         {destFocused && destSuggestions.length > 0 ? (
                           <div className="absolute left-0 right-0 top-[72px] z-20 bg-white border border-slate-200 rounded-xl shadow-lg max-h-56 overflow-y-auto divide-y divide-slate-100">
@@ -1633,7 +1741,7 @@ export function CustomerDashboard() {
                           type="date"
                           value={bookingDate}
                           onChange={(e) => setBookingDate(e.target.value)}
-                          className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm tabular-nums focus:outline-none focus:border-[#1D4ED8]"
+                          className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm tabular-nums focus:outline-none focus:border-[#12A89D]"
                         />
                       </div>
                       <div>
@@ -1645,7 +1753,7 @@ export function CustomerDashboard() {
                           type="time"
                           value={pickupTime}
                           onChange={(e) => setPickupTime(e.target.value)}
-                          className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm tabular-nums focus:outline-none focus:border-[#1D4ED8]"
+                          className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm tabular-nums focus:outline-none focus:border-[#12A89D]"
                         />
                       </div>
                       <div>
@@ -1659,7 +1767,7 @@ export function CustomerDashboard() {
                           max={24}
                           value={durationHours}
                           onChange={(e) => setDurationHours(Number(e.target.value) || 1)}
-                          className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm tabular-nums focus:outline-none focus:border-[#1D4ED8]"
+                          className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm tabular-nums focus:outline-none focus:border-[#12A89D]"
                         />
                       </div>
                     </div>
@@ -1673,14 +1781,14 @@ export function CustomerDashboard() {
                         value={instructions}
                         onChange={(e) => setInstructions(e.target.value)}
                         placeholder="e.g. Call at main apartment gate, highway toll tag installed"
-                        className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#1D4ED8]"
+                        className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#12A89D]"
                       />
                     </div>
 
                     {/* Preferred Chauffeur from Favourites / Circle */}
                     <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[#0B1F3A]">
+                        <span className="text-xs font-semibold text-[#14243A]">
                           Preferred Chauffeur (Optional)
                         </span>
                         {preferredDriver ? (
@@ -1696,7 +1804,7 @@ export function CustomerDashboard() {
                           <button
                             type="button"
                             onClick={() => setTab('circle')}
-                            className="text-xs font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+                            className="text-xs font-semibold text-[#12A89D] hover:underline cursor-pointer"
                           >
                             Browse Driver Circle
                           </button>
@@ -1718,7 +1826,7 @@ export function CustomerDashboard() {
                             <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-emerald-50/70 via-white to-teal-50/70 px-3.5 py-2.5 rounded-xl border border-teal-200 animate-card-reveal">
                               <div className="space-y-1">
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <p className="text-xs font-bold text-[#0B1F3A]">
+                                  <p className="text-xs font-bold text-[#14243A]">
                                     {preferredDriver.fullName}
                                   </p>
                                   <VerifiedTrustBadge compact />
@@ -1774,14 +1882,14 @@ export function CustomerDashboard() {
                                       fullName: pick.fullName,
                                     })
                                   }
-                                  className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-700 hover:border-[#0D9488] hover:bg-teal-50/40 transition-all duration-150 flex items-center gap-1.5 cursor-pointer"
+                                  className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-700 hover:border-[#12A89D] hover:bg-teal-50/40 transition-all duration-150 flex items-center gap-1.5 cursor-pointer"
                                 >
                                   <ShieldCheck
                                     className={`w-3.5 h-3.5 shrink-0 ${
                                       isOnline ? 'text-emerald-600' : 'text-slate-400'
                                     }`}
                                   />
-                                  <span className="font-semibold text-[#0B1F3A]">{pick.fullName}</span>
+                                  <span className="font-semibold text-[#14243A]">{pick.fullName}</span>
                                   <span className="inline-flex items-center gap-0.5 text-[11px] font-mono text-amber-700">
                                     <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
                                     {summary.averageRating.toFixed(1)}
@@ -1799,8 +1907,8 @@ export function CustomerDashboard() {
                     </div>
 
                     {promoCampaigns.length > 0 ? (
-                      <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 flex items-center gap-2 text-xs text-[#0B1F3A]">
-                        <Sparkles className="w-4 h-4 text-[#1D4ED8] shrink-0" />
+                      <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 flex items-center gap-2 text-xs text-[#14243A]">
+                        <Sparkles className="w-4 h-4 text-[#12A89D] shrink-0" />
                         <span>
                           Active Hyderabad offers:{' '}
                           {promoCampaigns
@@ -1825,7 +1933,7 @@ export function CustomerDashboard() {
                 {/* Right Column: Server Fare Estimate & Account Snapshot */}
                 <div className="lg:col-span-5 space-y-6">
                   <Card>
-                    <h2 className="text-base font-semibold text-[#0B1F3A]">
+                    <h2 className="text-base font-semibold text-[#14243A]">
                       Server-Verified Fare Estimate
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -1871,8 +1979,8 @@ export function CustomerDashboard() {
                           </span>
                         </div>
                         <div className="border-t border-slate-200 pt-3 flex justify-between items-baseline">
-                          <span className="font-semibold text-[#0B1F3A]">Estimated Total</span>
-                          <span className="text-xl font-bold text-[#0B1F3A] font-mono tabular-nums">
+                          <span className="font-semibold text-[#14243A]">Estimated Total</span>
+                          <span className="text-xl font-bold text-[#14243A] font-mono tabular-nums">
                             {formatInr(estimate.totalEstimatedFareInr)}
                           </span>
                         </div>
@@ -1885,13 +1993,13 @@ export function CustomerDashboard() {
 
                   <Card>
                     <div className="flex items-center justify-between mb-3">
-                      <h2 className="text-base font-semibold text-[#0B1F3A]">
+                      <h2 className="text-base font-semibold text-[#14243A]">
                         Recent Bookings
                       </h2>
                       <button
                         type="button"
                         onClick={() => setTab('bookings')}
-                        className="text-xs font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+                        className="text-xs font-semibold text-[#12A89D] hover:underline cursor-pointer"
                       >
                         View All
                       </button>
@@ -1932,7 +2040,7 @@ export function CustomerDashboard() {
               <div className="space-y-5">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h1 className="text-xl font-bold text-[#0B1F3A]">Booking History & Matching</h1>
+                    <h1 className="text-xl font-bold text-[#14243A]">Booking History & Matching</h1>
                     <p className="text-sm text-slate-500">
                       Live GPS tracking, driver assignments, and server-verified cancellations
                     </p>
@@ -1981,9 +2089,99 @@ export function CustomerDashboard() {
                     description="Create a booking request for your personal car to see live matching, driver assignment, and invoices here."
                     action={<Button onClick={() => setTab('home')}>Book a Driver</Button>}
                   />
-                ) : (
+                ) : (() => {
+                  const activeStates = new Set([
+                    'requested',
+                    'matching',
+                    'accepted',
+                    'driver_arriving',
+                    'arrived',
+                    'in_progress',
+                  ]);
+                  const completedStates = new Set([
+                    'completed',
+                    'payment_pending',
+                    'payment_completed',
+                  ]);
+                  const cancelledStates = new Set([
+                    'cancelled',
+                    'expired',
+                    'rejected',
+                    'refund_pending',
+                    'refunded',
+                  ]);
+                  const q = bookingSearch.trim().toLowerCase();
+                  const countActive = bookings.filter((b) => activeStates.has(b.bookingStatus)).length;
+                  const countCompleted = bookings.filter((b) => completedStates.has(b.bookingStatus)).length;
+                  const countCancelled = bookings.filter((b) => cancelledStates.has(b.bookingStatus)).length;
+                  const filteredBookings = bookings.filter((b) => {
+                    const matchesFilter =
+                      bookingFilter === 'all' ||
+                      (bookingFilter === 'active' && activeStates.has(b.bookingStatus)) ||
+                      (bookingFilter === 'completed' && completedStates.has(b.bookingStatus)) ||
+                      (bookingFilter === 'cancelled' && cancelledStates.has(b.bookingStatus));
+                    const matchesQuery =
+                      !q ||
+                      b.bookingReference.toLowerCase().includes(q) ||
+                      b.pickupAddress.toLowerCase().includes(q) ||
+                      (b.destinationAddress ?? '').toLowerCase().includes(q) ||
+                      (b.assignedDriverName ?? '').toLowerCase().includes(q) ||
+                      b.vehicleSummary.toLowerCase().includes(q);
+                    return matchesFilter && matchesQuery;
+                  });
+                  return (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap gap-1 p-1 bg-[#F5F7FA] border border-slate-200 rounded-lg">
+                          {(
+                            [
+                              ['all', `All (${bookings.length})`],
+                              ['active', `Active (${countActive})`],
+                              ['completed', `Completed (${countCompleted})`],
+                              ['cancelled', `Cancelled (${countCancelled})`],
+                            ] as ['all' | 'active' | 'completed' | 'cancelled', string][]
+                          ).map(([key, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => setBookingFilter(key)}
+                              className={`px-3 py-1.5 text-xs font-medium rounded-md tabular-nums transition-colors cursor-pointer ${
+                                bookingFilter === key
+                                  ? 'bg-white text-[#14243A] shadow-sm'
+                                  : 'text-[#68778A] hover:text-[#172B43]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        {bookingSearch.trim() ? (
+                          <span className="text-xs text-[#68778A] tabular-nums">
+                            {filteredBookings.length} match{filteredBookings.length === 1 ? '' : 'es'}
+                          </span>
+                        ) : null}
+                      </div>
+                      {filteredBookings.length === 0 ? (
+                        <EmptyState
+                          icon={<CalendarClock className="w-5 h-5" />}
+                          title="No matching bookings"
+                          description="Try another status filter or clear your search query."
+                          action={
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => {
+                                setBookingFilter('all');
+                                setBookingSearch('');
+                              }}
+                            >
+                              Show All Bookings
+                            </Button>
+                          }
+                        />
+                      ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {bookings.map((b) => {
+                    {filteredBookings.map((b) => {
                       const canRetry =
                         b.bookingStatus === 'requested' || b.bookingStatus === 'matching';
                       const canCancel =
@@ -2017,7 +2215,7 @@ export function CustomerDashboard() {
                               </p>
                             ) : null}
                             {b.assignedDriverName ? (
-                              <p className="text-xs font-semibold text-[#0D9488] mt-2">
+                              <p className="text-xs font-semibold text-[#12A89D] mt-2">
                                 Assigned Chauffeur: {b.assignedDriverName}
                               </p>
                             ) : canRetry ? (
@@ -2029,7 +2227,7 @@ export function CustomerDashboard() {
                             ) : null}
                           </div>
                           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                            <span className="text-base font-bold font-mono tabular-nums text-[#0B1F3A]">
+                            <span className="text-base font-bold font-mono tabular-nums text-[#14243A]">
                               {formatInr(b.finalFare ?? b.estimatedFare)}
                               {b.finalFare !== undefined ? (
                                 <span className="text-[11px] font-sans font-normal text-slate-500 ml-1">
@@ -2209,12 +2407,16 @@ export function CustomerDashboard() {
                       );
                     })}
                   </div>
-                )}
+                      )}
+                    </div>
+                  );
+                })()}
 
+                <div id="customer-payments-section" className="scroll-mt-20">
                 <Card>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <div>
-                      <h2 className="text-base font-semibold text-[#0B1F3A]">
+                      <h2 className="text-base font-semibold text-[#14243A]">
                         Payments, Receipts & Refunds
                       </h2>
                       <p className="text-xs text-slate-500">
@@ -2241,7 +2443,7 @@ export function CustomerDashboard() {
                           >
                             <div className="space-y-0.5">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-mono text-xs font-semibold text-[#0B1F3A]">
+                                <span className="font-mono text-xs font-semibold text-[#14243A]">
                                   {p.bookingReference}
                                 </span>
                                 <StatusLabel tone={statusTone(p.paymentStatus)} label={p.paymentStatus} />
@@ -2267,7 +2469,7 @@ export function CustomerDashboard() {
                               ) : null}
                             </div>
                             <div className="flex items-center gap-3">
-                              <span className="font-mono font-bold text-sm tabular-nums text-[#0B1F3A]">
+                              <span className="font-mono font-bold text-sm tabular-nums text-[#14243A]">
                                 {formatInr(p.amount)}
                               </span>
                               {matchedBooking && p.paymentStatus !== 'created' && p.paymentStatus !== 'failed' ? (
@@ -2287,6 +2489,7 @@ export function CustomerDashboard() {
                     </div>
                   )}
                 </Card>
+                </div>
               </div>
             ) : null}
 
@@ -2294,7 +2497,7 @@ export function CustomerDashboard() {
               <div className="space-y-5">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h1 className="text-xl font-bold text-[#0B1F3A]">Saved Vehicles</h1>
+                    <h1 className="text-xl font-bold text-[#14243A]">Saved Vehicles</h1>
                     <p className="text-sm text-slate-500">
                       Add or update your cars so drivers match your exact transmission type
                     </p>
@@ -2376,7 +2579,7 @@ export function CustomerDashboard() {
             {tab === 'circle' ? (
               <div className="space-y-6">
                 {/* Vibrant Header Banner */}
-                <div className="rounded-2xl bg-gradient-to-r from-[#0B1F3A] via-[#132D52] to-[#0F766E] text-white p-5 sm:p-6 shadow-sm">
+                <div className="rounded-2xl bg-gradient-to-r from-[#14243A] via-[#1D324F] to-[#0E8B82] text-white p-5 sm:p-6 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-4">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 text-xs text-teal-200 font-medium">
@@ -2432,11 +2635,11 @@ export function CustomerDashboard() {
                 <Card className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center text-[#0D9488]">
+                      <div className="w-9 h-9 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center text-[#12A89D]">
                         <Users className="w-4 h-4" />
                       </div>
                       <div>
-                        <h2 className="text-base font-semibold text-[#0B1F3A]">
+                        <h2 className="text-base font-semibold text-[#14243A]">
                           My Driver Circle ({driverCircle.length})
                         </h2>
                         <p className="text-xs text-slate-500">
@@ -2452,7 +2655,7 @@ export function CustomerDashboard() {
                           onClick={() => setCircleFilter(tag)}
                           className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer ${
                             circleFilter === tag
-                              ? 'bg-[#0B1F3A] text-white shadow-xs'
+                              ? 'bg-[#14243A] text-white shadow-xs'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
@@ -2534,7 +2737,7 @@ export function CustomerDashboard() {
                       <Heart className="w-4 h-4 fill-rose-500" />
                     </div>
                     <div>
-                      <h2 className="text-base font-semibold text-[#0B1F3A]">
+                      <h2 className="text-base font-semibold text-[#14243A]">
                         Favourite Drivers ({favoriteDrivers.length})
                       </h2>
                       <p className="text-xs text-slate-500">
@@ -2607,11 +2810,11 @@ export function CustomerDashboard() {
                 <Card className="space-y-4">
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-[#1D4ED8]">
+                      <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-[#12A89D]">
                         <Award className="w-4 h-4" />
                       </div>
                       <div>
-                        <h2 className="text-base font-semibold text-[#0B1F3A]">
+                        <h2 className="text-base font-semibold text-[#14243A]">
                           Verified Hyderabad Chauffeur Directory ({verifiedDrivers.length})
                         </h2>
                         <p className="text-xs text-slate-500">
@@ -2626,7 +2829,7 @@ export function CustomerDashboard() {
                         value={directorySearch}
                         onChange={(e) => setDirectorySearch(e.target.value)}
                         placeholder="Search name or zone (e.g. Gachibowli)..."
-                        className="h-10 px-3.5 rounded-xl border border-slate-200 text-xs w-full sm:w-56 focus:outline-none focus:border-[#1D4ED8]"
+                        className="h-10 px-3.5 rounded-xl border border-slate-200 text-xs w-full sm:w-56 focus:outline-none focus:border-[#12A89D]"
                       />
                       <select
                         value={directorySort}
@@ -2667,7 +2870,7 @@ export function CustomerDashboard() {
                           onClick={() => setDirectoryFilter(filterKey)}
                           className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer ${
                             directoryFilter === filterKey
-                              ? 'bg-[#0B1F3A] text-white shadow-xs'
+                              ? 'bg-[#14243A] text-white shadow-xs'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
@@ -2809,7 +3012,7 @@ export function CustomerDashboard() {
                 <Card className="lg:col-span-7">
                   <div className="flex items-center justify-between gap-4">
                     <div>
-                      <h2 className="text-lg font-bold text-[#0B1F3A]">
+                      <h2 className="text-lg font-bold text-[#14243A]">
                         Customer Profile & Saved Addresses
                       </h2>
                       <p className="text-xs text-slate-500 mt-0.5">
@@ -2901,7 +3104,7 @@ export function CustomerDashboard() {
                                 <button
                                   type="button"
                                   onClick={() => setProfDefaultAddress(addr)}
-                                  className="text-[#1D4ED8] font-medium hover:underline cursor-pointer"
+                                  className="text-[#12A89D] font-medium hover:underline cursor-pointer"
                                 >
                                   Set Default
                                 </button>
@@ -2938,7 +3141,7 @@ export function CustomerDashboard() {
 
                 <div className="lg:col-span-5 space-y-6">
                   <Card>
-                    <h2 className="text-lg font-bold text-[#0B1F3A]">
+                    <h2 className="text-lg font-bold text-[#14243A]">
                       Emergency Family Contact (SOS)
                     </h2>
                     <p className="text-xs text-slate-500 mt-1">
@@ -2982,7 +3185,7 @@ export function CustomerDashboard() {
 
                   <Card>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h2 className="text-base font-semibold text-[#0B1F3A]">Notifications</h2>
+                      <h2 className="text-base font-semibold text-[#14243A]">Notifications</h2>
                       {pushPerm === 'default' ? (
                         <Button
                           size="sm"
@@ -2993,7 +3196,7 @@ export function CustomerDashboard() {
                           Enable Push Alerts
                         </Button>
                       ) : pushPerm === 'granted' ? (
-                        <span className="text-xs font-medium text-[#0D9488]">Push Alerts Enabled</span>
+                        <span className="text-xs font-medium text-[#12A89D]">Push Alerts Enabled</span>
                       ) : null}
                     </div>
                     {notifications.length === 0 ? (
@@ -3034,7 +3237,7 @@ export function CustomerDashboard() {
 
                   <Card>
                     <div className="flex items-center justify-between gap-2 mb-2">
-                      <h2 className="text-base font-semibold text-[#0B1F3A]">
+                      <h2 className="text-base font-semibold text-[#14243A]">
                         Support & Safety Tickets
                       </h2>
                       <Button
@@ -3080,35 +3283,7 @@ export function CustomerDashboard() {
             ) : null}
           </>
         )}
-      </main>
-
-      {/* Mobile Bottom Thumb-Zone Navigation (<= 15% height) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 min-h-16 pb-[env(safe-area-inset-bottom)] bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-5 items-center">
-        {(
-          [
-            ['home', 'Book', Home],
-            ['bookings', 'Trips', History],
-            ['vehicles', 'Cars', Car],
-            ['circle', 'Circle', Heart],
-            ['profile', 'Profile', User],
-          ] as [CustomerTab, string, React.ComponentType<{ className?: string }>][]
-        ).map(([key, label, Icon]) => {
-          const active = tab === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setTab(key)}
-              className={`flex flex-col items-center justify-center h-full text-[11px] font-medium cursor-pointer ${
-                active ? 'text-[#1D4ED8]' : 'text-slate-500'
-              }`}
-            >
-              <Icon className="w-5 h-5 mb-0.5" />
-              <span>{label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      </div>
 
       {/* Add / Edit Vehicle Modal */}
       <Modal
@@ -3246,7 +3421,7 @@ export function CustomerDashboard() {
               {detailBooking.assignedDriverName ? (
                 <div className="flex justify-between">
                   <span className="text-slate-500">Assigned Driver</span>
-                  <span className="font-semibold text-[#0D9488]">
+                  <span className="font-semibold text-[#12A89D]">
                     {detailBooking.assignedDriverName}
                   </span>
                 </div>
@@ -3415,7 +3590,7 @@ export function CustomerDashboard() {
           </div>
 
           <form onSubmit={handleSubmitSosIncident} className="space-y-3 border-t border-slate-100 pt-3">
-            <p className="text-xs font-semibold text-[#0B1F3A]">
+            <p className="text-xs font-semibold text-[#14243A]">
               Log High-Priority Safety Incident to DriveMithra Operations
               {activeTrackableBooking ? ` (${activeTrackableBooking.bookingReference})` : ''}
             </p>
@@ -3590,7 +3765,7 @@ export function CustomerDashboard() {
             </div>
 
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
-              <p className="font-semibold text-[#0B1F3A]">
+              <p className="font-semibold text-[#14243A]">
                 Server-Calculated Fare Breakdown ({razorpaySetupInfo.booking.bookingReference})
               </p>
               <div className="flex justify-between">
@@ -3609,7 +3784,7 @@ export function CustomerDashboard() {
                 <span className="text-slate-600">GST</span>
                 <span className="font-mono">{formatInr(razorpaySetupInfo.accounting.gstInr)}</span>
               </div>
-              <div className="flex justify-between font-bold text-[#0B1F3A] border-t border-slate-200 pt-1.5">
+              <div className="flex justify-between font-bold text-[#14243A] border-t border-slate-200 pt-1.5">
                 <span>Payable Total</span>
                 <span className="font-mono">{formatInr(razorpaySetupInfo.accounting.grossFareInr)}</span>
               </div>
@@ -3652,7 +3827,7 @@ export function CustomerDashboard() {
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
                     <div className="flex justify-between">
                       <span className="text-slate-500">Receipt Number</span>
-                      <span className="font-mono font-semibold text-[#0B1F3A]">{rcpt}</span>
+                      <span className="font-mono font-semibold text-[#14243A]">{rcpt}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-slate-500">Gateway Payment ID</span>
@@ -3688,7 +3863,7 @@ export function CustomerDashboard() {
                       <span>GST (Tax)</span>
                       <span className="font-mono tabular-nums">{formatInr(gst)}</span>
                     </div>
-                    <div className="border-t border-slate-200 pt-2 flex justify-between font-bold text-sm text-[#0B1F3A]">
+                    <div className="border-t border-slate-200 pt-2 flex justify-between font-bold text-sm text-[#14243A]">
                       <span>Total Paid</span>
                       <span className="font-mono tabular-nums">{formatInr(total)}</span>
                     </div>
@@ -3722,7 +3897,7 @@ export function CustomerDashboard() {
         {refundTarget ? (
           <form onSubmit={handleSubmitRefund} className="space-y-4">
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-              <p className="font-semibold text-[#0B1F3A]">
+              <p className="font-semibold text-[#14243A]">
                 Paid Amount: {formatInr(refundTarget.finalFare ?? refundTarget.estimatedFare)}
               </p>
               <p className="text-slate-600">
@@ -3765,7 +3940,7 @@ export function CustomerDashboard() {
         {reviewTarget ? (
           <form onSubmit={handleSubmitReview} className="space-y-4">
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
-              Trip <span className="font-mono font-semibold text-[#0B1F3A]">{reviewTarget.bookingReference}</span> ·{' '}
+              Trip <span className="font-mono font-semibold text-[#14243A]">{reviewTarget.bookingReference}</span> ·{' '}
               {reviewTarget.vehicleSummary}
             </div>
 
@@ -3786,7 +3961,7 @@ export function CustomerDashboard() {
                     <Star className={`w-5 h-5 ${reviewRating >= star ? 'fill-amber-400' : ''}`} />
                   </button>
                 ))}
-                <span className="ml-2 text-sm font-mono font-bold text-[#0B1F3A]">
+                <span className="ml-2 text-sm font-mono font-bold text-[#14243A]">
                   {reviewRating}/5
                 </span>
               </div>
@@ -3811,7 +3986,7 @@ export function CustomerDashboard() {
                         }
                         className={`px-3 py-1 rounded-lg text-xs font-medium border cursor-pointer ${
                           active
-                            ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
+                            ? 'bg-[#14243A] text-white border-[#14243A]'
                             : 'bg-white text-slate-600 border-slate-200'
                         }`}
                       >
@@ -3871,7 +4046,7 @@ export function CustomerDashboard() {
                     onClick={() => setCircleModalLabel(lbl)}
                     className={`h-10 rounded-xl text-xs font-semibold border cursor-pointer ${
                       circleModalLabel === lbl
-                        ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
+                        ? 'bg-[#14243A] text-white border-[#14243A]'
                         : 'bg-white text-slate-700 border-slate-200'
                     }`}
                   >
@@ -3975,7 +4150,7 @@ export function CustomerDashboard() {
             return (
               <div className="space-y-4 text-sm animate-card-reveal">
                 {/* Summary Banner */}
-                <div className="p-4 rounded-2xl bg-gradient-to-br from-[#0B1F3A] via-[#132D52] to-[#0F766E] text-white space-y-3">
+                <div className="p-4 rounded-2xl bg-gradient-to-br from-[#14243A] via-[#1D324F] to-[#0E8B82] text-white space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-lg font-bold font-display">{dossierDriver.fullName}</h3>
@@ -4014,16 +4189,16 @@ export function CustomerDashboard() {
                     </p>
                     <p className="text-[11px] text-emerald-700 mt-0.5">PCC screened & approved</p>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-teal-50 border border-teal-200 text-[#0B1F3A]">
+                  <div className="p-2.5 rounded-xl bg-teal-50 border border-teal-200 text-[#14243A]">
                     <p className="font-semibold flex items-center gap-1.5">
                       <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
                       Aadhaar & PAN KYC
                     </p>
                     <p className="text-[11px] text-slate-600 mt-0.5">Identity & address cleared</p>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[#0B1F3A]">
+                  <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[#14243A]">
                     <p className="font-semibold flex items-center gap-1.5">
-                      <Award className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                      <Award className="w-3.5 h-3.5 text-[#12A89D]" />
                       Commercial DL
                     </p>
                     <p className="text-[11px] text-slate-600 mt-0.5">
@@ -4035,14 +4210,14 @@ export function CustomerDashboard() {
                 {/* Interactive Star Breakdown Filter */}
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#0B1F3A]">
+                    <span className="text-xs font-semibold text-[#14243A]">
                       Rating Distribution (Click bar to filter reviews)
                     </span>
                     {dossierStarFilter !== 'all' ? (
                       <button
                         type="button"
                         onClick={() => setDossierStarFilter('all')}
-                        className="text-xs font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+                        className="text-xs font-semibold text-[#12A89D] hover:underline cursor-pointer"
                       >
                         Show All Stars
                       </button>
@@ -4098,7 +4273,7 @@ export function CustomerDashboard() {
                         className="p-3 rounded-xl bg-white border border-slate-200 text-xs space-y-1.5"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-[#0B1F3A]">
+                          <span className="font-semibold text-[#14243A]">
                             {rev.customerName} ·{' '}
                             <span className="text-amber-700 font-mono">{rev.rating}★</span>
                           </span>
@@ -4120,7 +4295,7 @@ export function CustomerDashboard() {
                         </div>
                         <p className="text-slate-700 leading-relaxed">{rev.comment}</p>
                         {rev.tags.length > 0 ? (
-                          <p className="text-[11px] text-[#0D9488] font-medium">
+                          <p className="text-[11px] text-[#12A89D] font-medium">
                             {rev.tags.join(' · ')}
                           </p>
                         ) : null}
@@ -4151,6 +4326,6 @@ export function CustomerDashboard() {
           })()
         ) : null}
       </Modal>
-    </div>
+    </WorkspaceShell>
   );
 }

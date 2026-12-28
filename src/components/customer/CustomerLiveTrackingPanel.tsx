@@ -138,7 +138,7 @@ export function CustomerLiveTrackingPanel({
             {booking.bookingReference} · {phaseMeta.headline}
           </p>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-lg font-bold text-[#0B1F3A]">
+            <h2 className="text-lg font-bold text-[#14243A]">
               Chauffeur {booking.assignedDriverName || 'Assigned'}
             </h2>
             {booking.assignedDriverId && driverRating ? (
@@ -194,9 +194,9 @@ export function CustomerLiveTrackingPanel({
               key={step.key}
               className={`py-2 px-2 rounded-xl border font-medium transition-colors ${
                 isCurrent
-                  ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
+                  ? 'bg-[#14243A] text-white border-[#14243A]'
                   : reached
-                    ? 'bg-teal-50 text-[#0F766E] border-teal-200'
+                    ? 'bg-teal-50 text-[#0E8B82] border-teal-200'
                     : 'bg-slate-50 text-slate-500 border-slate-200'
               }`}
             >
@@ -209,10 +209,10 @@ export function CustomerLiveTrackingPanel({
       {/* Route Summary Strip */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
         <div className="flex items-start gap-2 min-w-0">
-          <MapPin className="w-4 h-4 text-[#0D9488] shrink-0 mt-0.5" />
+          <MapPin className="w-4 h-4 text-[#12A89D] shrink-0 mt-0.5" />
           <div className="min-w-0 space-y-0.5">
             <p className="truncate">
-              <span className="font-semibold text-[#0B1F3A]">Pickup:</span> {booking.pickupAddress}
+              <span className="font-semibold text-[#14243A]">Pickup:</span> {booking.pickupAddress}
             </p>
             <p className="truncate text-slate-500">
               <span className="font-semibold text-slate-700">Destination:</span>{' '}
@@ -221,7 +221,7 @@ export function CustomerLiveTrackingPanel({
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0 text-slate-600">
-          <Car className="w-3.5 h-3.5 text-[#1D4ED8]" />
+          <Car className="w-3.5 h-3.5 text-[#12A89D]" />
           <span className="font-medium">{booking.vehicleSummary}</span>
         </div>
       </div>
@@ -233,7 +233,7 @@ export function CustomerLiveTrackingPanel({
             <div className="p-4 rounded-xl bg-teal-50/70 border border-teal-200 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-900">
-                  <Clock className="w-4 h-4 text-[#0D9488]" />
+                  <Clock className="w-4 h-4 text-[#12A89D]" />
                   Active Ride Progress · Verified Handover
                 </span>
                 <span className="text-xs font-mono text-slate-600 tabular-nums">
@@ -242,12 +242,12 @@ export function CustomerLiveTrackingPanel({
               </div>
 
               <div className="flex items-baseline justify-between gap-3">
-                <p className="text-2xl font-bold font-mono tabular-nums text-[#0B1F3A]">
+                <p className="text-2xl font-bold font-mono tabular-nums text-[#14243A]">
                   {tripProgress.formattedElapsed}
                 </p>
                 <span
                   className={`text-xs font-mono font-semibold tabular-nums ${
-                    tripProgress.overtimeMinutes > 0 ? 'text-amber-700' : 'text-[#0F766E]'
+                    tripProgress.overtimeMinutes > 0 ? 'text-amber-700' : 'text-[#0E8B82]'
                   }`}
                 >
                   {tripProgress.overtimeMinutes > 0
@@ -259,7 +259,7 @@ export function CustomerLiveTrackingPanel({
               <div className="w-full h-2 rounded-full bg-teal-100 overflow-hidden">
                 <div
                   className={`h-full transition-all duration-300 ${
-                    tripProgress.overtimeMinutes > 0 ? 'bg-amber-500' : 'bg-[#0D9488]'
+                    tripProgress.overtimeMinutes > 0 ? 'bg-amber-500' : 'bg-[#12A89D]'
                   }`}
                   style={{ width: `${tripProgress.progressPercent}%` }}
                 />
@@ -276,8 +276,8 @@ export function CustomerLiveTrackingPanel({
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <KeyRound className="w-4 h-4 text-[#1D4ED8]" />
-                  <span className="text-xs font-semibold text-[#0B1F3A]">
+                  <KeyRound className="w-4 h-4 text-[#12A89D]" />
+                  <span className="text-xs font-semibold text-[#14243A]">
                     Pickup Security OTP
                   </span>
                 </div>
@@ -294,7 +294,7 @@ export function CustomerLiveTrackingPanel({
               {activeOtp ? (
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-2xl font-bold font-mono tracking-[0.22em] tabular-nums text-[#0B1F3A]">
+                    <p className="text-2xl font-bold font-mono tracking-[0.22em] tabular-nums text-[#14243A]">
                       {activeOtp.otp}
                     </p>
                     <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
@@ -324,7 +324,7 @@ export function CustomerLiveTrackingPanel({
 
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-3">
             <div className="space-y-1.5">
-              <p className="text-xs font-semibold text-[#0B1F3A]">
+              <p className="text-xs font-semibold text-[#14243A]">
                 Trip Safety & Family Sharing
               </p>
               <p className="text-xs text-slate-600">
@@ -345,17 +345,17 @@ export function CustomerLiveTrackingPanel({
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-          <div className="flex items-center gap-2 font-mono tabular-nums text-[#0B1F3A]">
+          <div className="flex items-center gap-2 font-mono tabular-nums text-[#14243A]">
             {isRideUnderway ? (
               <>
-                <Clock className="w-4 h-4 text-[#0D9488]" />
+                <Clock className="w-4 h-4 text-[#12A89D]" />
                 <span className="font-semibold">Elapsed: {tripProgress.formattedElapsed}</span>
                 <span className="text-slate-400">·</span>
                 <span className="text-slate-600">{tripProgress.formattedScheduled}</span>
               </>
             ) : (
               <>
-                <Navigation className="w-4 h-4 text-[#1D4ED8]" />
+                <Navigation className="w-4 h-4 text-[#12A89D]" />
                 <span className="font-semibold">
                   {activeOtp ? `Pickup OTP: ${activeOtp.otp}` : 'Approaching pickup point'}
                 </span>
@@ -379,7 +379,7 @@ export function CustomerLiveTrackingPanel({
       {!compact && ['arrived', 'in_progress'].includes(booking.bookingStatus) ? (
         <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[#0B1F3A]">
+            <span className="text-xs font-semibold text-[#14243A]">
               Vehicle Handover Confirmation ({booking.vehicleSummary})
             </span>
             {booking.handoverConfirmedByCustomer ? (
