@@ -136,6 +136,10 @@ import type {
 } from '../types/domain';
 import { formatInr } from '../utils/validation';
 import {
+  PENDING_BOOKING_DRAFT_KEY,
+  type PendingBookingDraft,
+} from '../components/portal/LuxuryLandingPage';
+import {
   Button,
   Card,
   EmptyState,
@@ -159,8 +163,15 @@ const BOOKING_TYPES: { value: BookingCategory; label: string; defaultHours: numb
 ];
 
 export function CustomerDashboard() {
-  const { firebaseUser, userProfile, isAdmin, setActivePortal, refreshProfile, signOut } =
-    useAuth();
+  const {
+    firebaseUser,
+    userProfile,
+    isAdmin,
+    allowedWorkspaces,
+    setActivePortal,
+    refreshProfile,
+    signOut,
+  } = useAuth();
   const uid = firebaseUser?.uid ?? '';
 
   const [tab, setTab] = useState<CustomerTab>('home');
@@ -433,6 +444,32 @@ export function CustomerDashboard() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  // Restore any journey search draft saved from the public landing page
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(PENDING_BOOKING_DRAFT_KEY);
+      if (!raw) return;
+      const draft = JSON.parse(raw) as Partial<PendingBookingDraft>;
+      if (draft.pickupAddress) setPickupAddress(draft.pickupAddress);
+      if (draft.destinationAddress) setDestinationAddress(draft.destinationAddress);
+      if (draft.bookingDate) setBookingDate(draft.bookingDate);
+      if (draft.pickupTime) setPickupTime(draft.pickupTime);
+      if (draft.bookingType) {
+        const match = BOOKING_TYPES.find((bt) => bt.value === draft.bookingType);
+        if (match) {
+          setBookingType(match.value);
+          setDurationHours(match.defaultHours);
+        }
+      }
+      setTab('home');
+      setActiveNav('home');
+      setBookingNotice('Your planned journey details are loaded below. Select your vehicle to continue.');
+      window.sessionStorage.removeItem(PENDING_BOOKING_DRAFT_KEY);
+    } catch {
+      // ignore malformed draft
+    }
+  }, []);
 
   // Real-time customer bookings & notifications synchronization
   useEffect(() => {
@@ -1384,9 +1421,8 @@ export function CustomerDashboard() {
     profile: 'My Profile & Support',
   };
 
-  const authorizedWorkspaces: Exclude<PortalWorkspaceId, 'onboarding'>[] = isAdmin
-    ? ['customer', 'driver', 'operations', 'owner', 'admin', 'developer']
-    : ['customer'];
+  const authorizedWorkspaces: Exclude<PortalWorkspaceId, 'onboarding'>[] =
+    allowedWorkspaces.length > 0 ? allowedWorkspaces : ['customer'];
 
   const handleSelectCustomerNav = (id: CustomerNavId) => {
     setActiveNav(id);

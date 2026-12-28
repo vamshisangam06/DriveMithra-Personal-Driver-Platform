@@ -36,6 +36,11 @@ export interface AuthenticatedRequest extends Request {
     email: string | null;
     emailVerified: boolean;
     phoneNumber: string | null;
+    claims?: {
+      role?: string;
+      workspaces?: string[];
+      permissions?: string[];
+    };
   };
 }
 
@@ -79,11 +84,22 @@ export async function requireFirebaseAuth(
 
   try {
     const decoded: DecodedIdToken = await adminAuth.verifyIdToken(token);
+    const rawWorkspaces = Array.isArray(decoded.workspaces)
+      ? decoded.workspaces.filter((w): w is string => typeof w === 'string')
+      : undefined;
+    const rawPermissions = Array.isArray(decoded.permissions)
+      ? decoded.permissions.filter((p): p is string => typeof p === 'string')
+      : undefined;
     req.authUser = {
       uid: decoded.uid,
       email: decoded.email ?? null,
       emailVerified: Boolean(decoded.email_verified),
       phoneNumber: decoded.phone_number ?? null,
+      claims: {
+        role: typeof decoded.role === 'string' ? decoded.role : undefined,
+        workspaces: rawWorkspaces,
+        permissions: rawPermissions,
+      },
     };
     next();
   } catch {

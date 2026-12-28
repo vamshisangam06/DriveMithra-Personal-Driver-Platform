@@ -7,11 +7,9 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  FileCheck2,
   KeyRound,
   Lock,
   Mail,
-  Navigation,
   PhoneCall,
   RefreshCw,
   Smartphone,
@@ -21,15 +19,13 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Button, Card, ErrorBanner, StatusLabel } from '../components/ui/Primitives';
-import { PWAInstallButton } from '../components/pwa/PWAControls';
-import { InteractiveFareEstimator } from '../components/portal/InteractiveFareEstimator';
-import { InteractiveWorkflowExplorer } from '../components/portal/InteractiveWorkflowExplorer';
 import {
-  HyderabadZonesExplorer,
-  PortalFaqAccordion,
-} from '../components/portal/HyderabadZonesAndFaq';
-import { InteractiveServiceShowcase } from '../components/portal/InteractiveServiceShowcase';
-import type { VehicleType } from '../types/domain';
+  LuxuryLandingEditorial,
+  LuxuryLandingHeader,
+  LuxuryLandingHero,
+  type PendingBookingDraft,
+} from '../components/portal/LuxuryLandingPage';
+import type { BookingCategory } from '../types/domain';
 
 const HYDERABAD_ZONES = [
   'Banjara Hills',
@@ -45,51 +41,6 @@ const HYDERABAD_ZONES = [
 
 const DRIVER_LANGUAGES = ['English', 'Telugu', 'Hindi', 'Urdu'];
 
-const FARE_SLABS = [
-  {
-    packageName: 'Hourly Chauffeur',
-    included: '1 hr',
-    baseFare: '₹249',
-    extraHour: '₹149/hr',
-    bestFor: 'Errands, clinic visits, dining',
-  },
-  {
-    packageName: 'One-Way City Drop',
-    included: '2 hrs',
-    baseFare: '₹349',
-    extraHour: '₹159/hr',
-    bestFor: 'Airport drops, office commute',
-  },
-  {
-    packageName: 'Round Trip',
-    included: '3 hrs',
-    baseFare: '₹449',
-    extraHour: '₹139/hr',
-    bestFor: 'Meetings & return wait-and-drive',
-  },
-  {
-    packageName: 'Half-Day Package',
-    included: '4 hrs',
-    baseFare: '₹549',
-    extraHour: '₹135/hr',
-    bestFor: 'Shopping, family events',
-  },
-  {
-    packageName: 'Full-Day Package',
-    included: '8 hrs',
-    baseFare: '₹999',
-    extraHour: '₹129/hr',
-    bestFor: 'Full-day work & multi-stop schedule',
-  },
-  {
-    packageName: 'Scheduled Advance',
-    included: '1 hr',
-    baseFare: '₹299',
-    extraHour: '₹149/hr',
-    bestFor: 'Early morning flights & pre-booked trips',
-  },
-];
-
 type AuthMethod = 'google' | 'email_password' | 'email_link' | 'phone';
 type AuthIntent = 'signin' | 'signup';
 
@@ -98,6 +49,8 @@ export function WelcomeAuthPage() {
     firebaseUser,
     userProfile,
     isAdmin,
+    isSuperAdmin,
+    allowedWorkspaces,
     needsEmailVerification,
     setActivePortal,
     authError,
@@ -128,10 +81,8 @@ export function WelcomeAuthPage() {
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
-  const [heroImgFailed, setHeroImgFailed] = useState(false);
-  const [sedanImgFailed, setSedanImgFailed] = useState(false);
-  const [selectedZone, setSelectedZone] = useState<string>('Banjara Hills');
-  const [selectedVehicleType, setSelectedVehicleType] = useState<VehicleType>('sedan');
+  const [selectedServiceType, setSelectedServiceType] = useState<BookingCategory>('one_way');
+  const [savedDraftSummary, setSavedDraftSummary] = useState<string | null>(null);
 
   // Email & Password state
   const [emailFullName, setEmailFullName] = useState('');
@@ -393,202 +344,110 @@ export function WelcomeAuthPage() {
     document.getElementById('auth-panel')?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  const handleBookFromEstimate = (summary: string) => {
+  const handleSubmitBookingDraft = (draft: PendingBookingDraft) => {
+    setCustAddress((prev) => prev || draft.pickupAddress);
+    const serviceLabel = draft.bookingType.replace('_', ' ');
+    const summary = `${draft.pickupAddress}${draft.destinationAddress ? ` → ${draft.destinationAddress}` : ''} · ${draft.bookingDate} at ${draft.pickupTime} (${serviceLabel})`;
+    setSavedDraftSummary(summary);
     setSelectedRole('customer');
-    setAuthIntent('signup');
+    setAuthIntent('signin');
     setLocalError(null);
     clearAuthError();
-    setStatusNotice(`Selected estimate: ${summary}. Sign in or create an account to confirm dispatch.`);
+    setStatusNotice('Your journey details are saved. Sign in or create a customer account to continue.');
     document.getElementById('auth-panel')?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  const handleBookZone = (zoneName: string) => {
-    setSelectedZone(zoneName);
-    setCustAddress((prev) => prev || `${zoneName}, Hyderabad`);
-    setSelectedRole('customer');
-    setLocalError(null);
-    clearAuthError();
-    setStatusNotice(`Pickup zone selected: ${zoneName}, Hyderabad. Sign in below to book a verified chauffeur.`);
-    document.getElementById('auth-panel')?.scrollIntoView({ behavior: 'smooth' });
+  const handleSelectServiceCard = (bookingType: BookingCategory) => {
+    setSelectedServiceType(bookingType);
+    document.getElementById('plan-journey')?.scrollIntoView({ behavior: 'smooth' });
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col text-slate-900">
+    <div className="min-h-screen bg-[#F6F2E9] flex flex-col text-[#172B43]">
       {/* Invisible reCAPTCHA mount for Firebase Phone OTP */}
       <div id="drivemithra-recaptcha-container" />
 
-      {/* Three-Zone Top Bar */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-4 sm:px-8 h-16 flex items-center justify-between gap-8">
-        <a
-          href="#top"
-          className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-[#14243A] whitespace-nowrap shrink-0 font-display"
+      {/* Section 1: Sticky Luxury Navigation */}
+      <LuxuryLandingHeader
+        signedIn={Boolean(firebaseUser)}
+        onSignIn={() => scrollToAuth('customer', 'signin')}
+        onBookDriver={() => {
+          document.getElementById('plan-journey')?.scrollIntoView({ behavior: 'smooth' });
+        }}
+        onBecomeDriver={() => scrollToAuth('driver', 'signup')}
+        onSignOut={() => void signOut()}
+      />
+
+      <main className="flex-1 w-full">
+        {/* Sections 2 & 3: Spacious Luxury Hero + Booking Search Panel */}
+        <LuxuryLandingHero
+          onBookDriver={() => {
+            document.getElementById('plan-journey')?.scrollIntoView({ behavior: 'smooth' });
+          }}
+          onExploreServices={() => {
+            document.getElementById('services')?.scrollIntoView({ behavior: 'smooth' });
+          }}
+          onSubmitBookingDraft={handleSubmitBookingDraft}
+          selectedServiceType={selectedServiceType}
+          onServiceTypeChange={setSelectedServiceType}
+        />
+
+        {/* Member & Driver Access Portal (Preserves full Firebase Auth & Onboarding) */}
+        <section
+          id="auth-panel"
+          className="bg-[#F6F2E9] py-12 sm:py-16 px-5 sm:px-8 border-t border-[#14243A]/10"
         >
-          <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-[#14243A] text-teal-300 text-xs font-extrabold tracking-tight">
-            DM
-          </span>
-          <span>DriveMithra</span>
-        </a>
-
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
-          <button
-            type="button"
-            onClick={() => scrollToAuth('customer')}
-            className="hover:text-[#14243A] hover:underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Car Owners
-          </button>
-          <button
-            type="button"
-            onClick={() => scrollToAuth('driver')}
-            className="hover:text-[#14243A] hover:underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Driver Partner
-          </button>
-          <a
-            href="#rates-and-zones"
-            className="hover:text-[#14243A] hover:underline underline-offset-4 whitespace-nowrap shrink-0"
-          >
-            Rates & Zones
-          </a>
-          <a
-            href="#how-it-works"
-            className="hover:text-[#14243A] hover:underline underline-offset-4 whitespace-nowrap shrink-0"
-          >
-            How It Works
-          </a>
-          <a
-            href="#safety"
-            className="hover:text-[#14243A] hover:underline underline-offset-4 whitespace-nowrap shrink-0"
-          >
-            Safety
-          </a>
-        </nav>
-
-        <div className="flex items-center shrink-0">
-          {firebaseUser ? (
-            <Button variant="secondary" size="sm" onClick={signOut}>
-              Sign Out
-            </Button>
-          ) : (
-            <Button size="sm" onClick={() => scrollToAuth('customer', 'signin')}>
-              Sign In
-            </Button>
-          )}
-        </div>
-      </header>
-
-      {/* Main Portal Content */}
-      <main id="top" className="flex-1 w-full">
-        {/* Hero + Multi-Option Login & Registration Portal */}
-        <section className="max-w-7xl mx-auto px-4 sm:px-8 py-8 sm:py-12">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-            {/* Left Hero & Proof Column */}
-            <div className="lg:col-span-7 flex flex-col justify-between gap-6">
-              <div>
-                <p className="text-xs font-medium text-[#12A89D] tracking-wide">
-                  Your Car. Your Driver. Your Mithra. · Hyderabad & Secunderabad · INR (₹)
+          <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+            <div className="lg:col-span-5 space-y-5 lg:pt-4">
+              <div className="flex items-center gap-3">
+                <span className="h-px w-10 bg-[#C5A46D]" aria-hidden="true" />
+                <p
+                  style={{ fontFamily: 'var(--font-manrope)' }}
+                  className="text-xs font-medium tracking-[0.18em] text-[#C5A46D] uppercase"
+                >
+                  Account Access
                 </p>
-                <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-[#14243A] mt-2.5 leading-[1.12] [text-wrap:balance]">
-                  Hire a verified personal driver for your car, or drive cars across Hyderabad.
-                </h1>
-                <p className="text-sm sm:text-base text-slate-600 mt-3.5 max-w-2xl leading-relaxed">
-                  Car owners book background-checked chauffeurs by the hour, half-day, or full-day with live GPS tracking and OTP start verification. Experienced drivers apply online with DL & Aadhaar KYC to earn transparently.
-                </p>
+              </div>
+              <h2
+                style={{ fontFamily: 'var(--font-editorial)' }}
+                className="text-3xl sm:text-4xl font-medium text-[#14243A] leading-tight [text-wrap:balance]"
+              >
+                Sign In to Continue Your Journey.
+              </h2>
+              <p
+                style={{ fontFamily: 'var(--font-manrope)' }}
+                className="text-sm sm:text-base text-[#68778A] leading-relaxed"
+              >
+                Access your Customer workspace to confirm bookings, save vehicles, and follow live trip updates — or sign in as a Driver Partner to manage your onboarding and requests.
+              </p>
 
-                <div className="flex flex-wrap items-center gap-3 mt-5">
-                  <Button size="md" onClick={() => scrollToAuth('customer', 'signup')}>
-                    <Car className="w-4 h-4" />
-                    Book a Driver
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="md"
-                    onClick={() => scrollToAuth('driver', 'signup')}
+              {savedDraftSummary ? (
+                <div className="p-4 rounded-lg bg-white border border-[#C5A46D]/60 space-y-1">
+                  <p
+                    style={{ fontFamily: 'var(--font-manrope)' }}
+                    className="text-[11px] font-semibold tracking-wider text-[#C5A46D] uppercase"
                   >
-                    <BadgeCheck className="w-4 h-4 text-[#12A89D]" />
-                    Apply as Driver Partner
-                  </Button>
+                    Saved Journey Draft
+                  </p>
+                  <p
+                    style={{ fontFamily: 'var(--font-manrope)' }}
+                    className="text-xs sm:text-sm font-medium text-[#14243A]"
+                  >
+                    {savedDraftSummary}
+                  </p>
                 </div>
-              </div>
+              ) : null}
 
-              <div className="group relative rounded-2xl overflow-hidden border border-slate-200 bg-[#14243A] aspect-[16/9]">
-                {!heroImgFailed ? (
-                  <img
-                    src="/src/assets/images/hyderabad_chauffeur_hero_1796970444538.jpg"
-                    alt="Uniformed DriveMithra chauffeur standing beside a customer vehicle in HITEC City, Hyderabad"
-                    referrerPolicy="no-referrer"
-                    onError={() => setHeroImgFailed(true)}
-                    className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                  />
-                ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center text-white p-8 bg-gradient-to-br from-[#14243A] to-[#12A89D]">
-                    <Car className="w-10 h-10 mb-3 opacity-80" />
-                    <p className="text-sm font-medium">DriveMithra Chauffeur Dispatch · Hyderabad</p>
-                  </div>
-                )}
-                <div className="absolute inset-0 bg-gradient-to-t from-[#061325]/90 via-[#061325]/30 to-transparent flex flex-col justify-between p-4 sm:p-6">
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        document.getElementById('rates-and-zones')?.scrollIntoView({ behavior: 'smooth' })
-                      }
-                      className="animate-float-gentle bg-white/95 backdrop-blur-xs text-[#14243A] border border-white/60 rounded-xl px-3.5 py-2 text-left shadow-md hover:bg-white transition-colors cursor-pointer"
-                    >
-                      <p className="text-[11px] font-medium text-[#12A89D]">
-                        Instant Fare Preview · {selectedZone}
-                      </p>
-                      <p className="text-xs font-bold tabular-nums mt-0.5">
-                        Hourly ₹249 · Half-Day ₹549 · Full-Day ₹999
-                      </p>
-                    </button>
-                  </div>
-                  <div className="text-white">
-                    <p className="text-xs text-slate-200">
-                      Banjara Hills · Jubilee Hills · HITEC City · Gachibowli · Secunderabad · Airport
-                    </p>
-                    <p className="text-sm sm:text-base font-semibold mt-1">
-                      Manual, automatic, SUV & luxury car specialists · Live pickup ETA & family ride share
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Claim-Adjacent Quantitative Proof Strip */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <Card className="p-4 transition-transform duration-200 hover:-translate-y-0.5">
-                  <p className="text-lg font-bold text-[#14243A] font-display tabular-nums">
-                    ₹249 Base · 1 hr
-                  </p>
-                  <p className="text-xs font-medium text-slate-700 mt-1">Transparent INR Slabs</p>
-                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                    Upfront hourly, 4h half-day (₹549), and 8h full-day (₹999) packages before booking.
-                  </p>
-                </Card>
-                <Card className="p-4 transition-transform duration-200 hover:-translate-y-0.5">
-                  <p className="text-lg font-bold text-[#14243A] font-display tabular-nums">
-                    4-Doc KYC Audit
-                  </p>
-                  <p className="text-xs font-medium text-slate-700 mt-1">Verified Chauffeurs</p>
-                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                    Driving Licence, Aadhaar, PAN & Police Clearance reviewed by Hyderabad Ops.
-                  </p>
-                </Card>
-                <Card className="p-4 transition-transform duration-200 hover:-translate-y-0.5">
-                  <p className="text-lg font-bold text-[#14243A] font-display tabular-nums">
-                    9 Launch Zones
-                  </p>
-                  <p className="text-xs font-medium text-slate-700 mt-1">Hyderabad Dispatch</p>
-                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                    Real-time chauffeur radar, trip start OTP, and Razorpay UPI/Card GST receipts.
-                  </p>
-                </Card>
-              </div>
+              <p
+                style={{ fontFamily: 'var(--font-manrope)' }}
+                className="text-xs text-[#68778A] leading-relaxed pt-2 border-t border-[#14243A]/10"
+              >
+                Privileged Operations, Owner, Admin, and Developer workspaces require verified server-enforced authorization and are never granted through customer or driver registration.
+              </p>
             </div>
 
-            {/* Right Multi-Option Login, Sign-Up & Onboarding Card */}
-            <div id="auth-panel" className="lg:col-span-5 flex flex-col">
-              <Card className="flex-1 flex flex-col justify-between p-5 sm:p-7">
+            <div className="lg:col-span-7 flex flex-col">
+              <Card className="flex-1 flex flex-col justify-between p-5 sm:p-7 border-[#14243A]/10">
                 <div>
                   {/* Portal Role Switcher (Visible before account exists or when admin registers someone) */}
                   {!firebaseUser || !userProfile || (isAdmin && adminRegisterMode) ? (
@@ -1150,22 +1009,32 @@ export function WelcomeAuthPage() {
                               Authorized Enterprise Workspaces
                             </p>
                             <p className="text-xs text-[#68778A] mt-0.5">
-                              Verified admin access unlocks separate task-focused portals.
+                              {isSuperAdmin
+                                ? 'Verified Super Admin access unlocks all four enterprise portals.'
+                                : 'Your account is granted access to the authorized workspace(s) below.'}
                             </p>
                           </div>
                           <div className="grid grid-cols-2 gap-2">
-                            <Button size="sm" variant="primary" onClick={() => setActivePortal('operations')}>
-                              Operations
-                            </Button>
-                            <Button size="sm" variant="accent" onClick={() => setActivePortal('owner')}>
-                              Owner Analytics
-                            </Button>
-                            <Button size="sm" variant="secondary" onClick={() => setActivePortal('admin')}>
-                              Admin Console
-                            </Button>
-                            <Button size="sm" variant="secondary" onClick={() => setActivePortal('developer')}>
-                              Developer Health
-                            </Button>
+                            {allowedWorkspaces.includes('operations') ? (
+                              <Button size="sm" variant="primary" onClick={() => setActivePortal('operations')}>
+                                Operations
+                              </Button>
+                            ) : null}
+                            {allowedWorkspaces.includes('owner') ? (
+                              <Button size="sm" variant="accent" onClick={() => setActivePortal('owner')}>
+                                Owner Analytics
+                              </Button>
+                            ) : null}
+                            {allowedWorkspaces.includes('admin') ? (
+                              <Button size="sm" variant="secondary" onClick={() => setActivePortal('admin')}>
+                                Admin Console
+                              </Button>
+                            ) : null}
+                            {allowedWorkspaces.includes('developer') ? (
+                              <Button size="sm" variant="secondary" onClick={() => setActivePortal('developer')}>
+                                Developer Health
+                              </Button>
+                            ) : null}
                           </div>
                         </div>
                       ) : null}
@@ -1196,12 +1065,13 @@ export function WelcomeAuthPage() {
                               className="w-full"
                               onClick={() =>
                                 setActivePortal(
-                                  userProfile.role === 'super_admin' ? 'admin' : userProfile.role,
+                                  allowedWorkspaces[0] ??
+                                    (userProfile.role === 'driver' ? 'driver' : 'customer'),
                                 )
                               }
                             >
                               <UserCheck className="w-4 h-4" />
-                              Open {userProfile.role.replace('_', ' ')} Portal
+                              Open {(allowedWorkspaces[0] ?? userProfile.role).replace('_', ' ')} Portal
                             </Button>
                             {isAdmin ? (
                               <Button
@@ -1483,220 +1353,17 @@ export function WelcomeAuthPage() {
           </div>
         </section>
 
-        {/* Section 01: Interactive Fare Calculator, Tariff Slabs & Active Hyderabad Zones */}
-        <section
-          id="rates-and-zones"
-          className="border-t border-slate-200 bg-white py-12 sm:py-16"
-        >
-          <div className="max-w-7xl mx-auto px-4 sm:px-8 space-y-8">
-            <div className="max-w-2xl">
-              <p className="text-xs font-medium text-[#12A89D]">
-                Hyderabad & Secunderabad Tariff Calculator · INR (₹)
-              </p>
-              <h2 className="text-2xl sm:text-3xl font-bold text-[#14243A] mt-1.5 [text-wrap:balance]">
-                01. Estimate your trip & explore active zones
-              </h2>
-              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Configure your package, vehicle category, gearbox, and hours below to inspect exact INR pricing, GST, and chauffeur net payout before you sign in.
-              </p>
-            </div>
-
-            <InteractiveServiceShowcase
-              selectedVehicle={selectedVehicleType}
-              onSelectVehicleForEstimate={(vehicle) => {
-                setSelectedVehicleType(vehicle);
-                document
-                  .getElementById('live-fare-calculator')
-                  ?.scrollIntoView({ behavior: 'smooth' });
-              }}
-            />
-
-            <div id="live-fare-calculator" className="pt-2">
-              <InteractiveFareEstimator
-                selectedZone={selectedZone}
-                vehicleType={selectedVehicleType}
-                onVehicleTypeChange={setSelectedVehicleType}
-                onBookEstimate={handleBookFromEstimate}
-              />
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch pt-2">
-              {/* Fare Slabs Table */}
-              <div className="lg:col-span-7 overflow-x-auto border border-slate-200 rounded-2xl bg-white">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50">
-                      <th className="px-4 py-3.5 text-xs font-semibold text-slate-600 whitespace-nowrap">
-                        Booking Package
-                      </th>
-                      <th className="px-4 py-3.5 text-xs font-semibold text-slate-600 whitespace-nowrap">
-                        Included
-                      </th>
-                      <th className="px-4 py-3.5 text-xs font-semibold text-slate-600 text-right whitespace-nowrap">
-                        Base Fare
-                      </th>
-                      <th className="px-4 py-3.5 text-xs font-semibold text-slate-600 text-right whitespace-nowrap">
-                        Extra Hr
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-sm">
-                    {FARE_SLABS.map((slab) => (
-                      <tr key={slab.packageName} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="px-4 py-3.5">
-                          <p className="font-semibold text-[#14243A]">{slab.packageName}</p>
-                          <p className="text-xs text-slate-500 mt-0.5">{slab.bestFor}</p>
-                        </td>
-                        <td className="px-4 py-3.5 text-slate-700 tabular-nums whitespace-nowrap">
-                          {slab.included}
-                        </td>
-                        <td className="px-4 py-3.5 text-right font-semibold text-[#14243A] tabular-nums whitespace-nowrap">
-                          {slab.baseFare}
-                        </td>
-                        <td className="px-4 py-3.5 text-right text-slate-600 tabular-nums whitespace-nowrap">
-                          {slab.extraHour}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Interactive Zones & Vehicle Showcase */}
-              <div className="lg:col-span-5 flex flex-col justify-between gap-5">
-                <div className="group relative rounded-2xl overflow-hidden border border-slate-200 bg-[#14243A] aspect-[16/10]">
-                  {!sedanImgFailed ? (
-                    <img
-                      src="/src/assets/images/customer_sedan_hyderabad_1796970443997.jpg"
-                      alt="Private customer sedan parked along Banjara Hills boulevard in Hyderabad"
-                      referrerPolicy="no-referrer"
-                      onError={() => setSedanImgFailed(true)}
-                      className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center text-white p-6 bg-gradient-to-br from-[#14243A] to-[#12A89D]">
-                      <Car className="w-8 h-8 mb-2 opacity-80" />
-                      <p className="text-xs font-medium">Your Personal Vehicle · Hyderabad</p>
-                    </div>
-                  )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#061325]/85 via-[#061325]/25 to-transparent flex items-end p-4">
-                    <div className="text-white">
-                      <p className="text-xs text-slate-200">
-                        Hatchbacks · Sedans · SUVs · Luxury · EVs
-                      </p>
-                      <p className="text-sm font-semibold mt-0.5">
-                        Dedicated manual & automatic gearbox matching
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <HyderabadZonesExplorer
-                  selectedZone={selectedZone}
-                  onSelectZone={setSelectedZone}
-                  onBookZone={handleBookZone}
-                />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Section 02: Interactive Step-by-Step Workflow Simulator */}
-        <section id="how-it-works" className="py-12 sm:py-16 max-w-7xl mx-auto px-4 sm:px-8 space-y-8">
-          <div className="max-w-2xl">
-            <p className="text-xs font-medium text-[#12A89D]">Interactive Ride & Partner Lifecycle</p>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#14243A] mt-1.5 [text-wrap:balance]">
-              02. See how DriveMithra works step by step
-            </h2>
-            <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-              Switch between the Car Owner and Driver Partner perspectives to inspect how matching, 4-digit OTP handover, live GPS tracking, and Razorpay / UPI payouts flow in real time.
-            </p>
-          </div>
-
-          <InteractiveWorkflowExplorer
-            onLaunchPortal={(role) => scrollToAuth(role, 'signup')}
-          />
-        </section>
-
-        {/* Section 03: Safety, Identity & Interactive FAQ */}
-        <section id="safety" className="border-t border-slate-200 bg-white py-12 sm:py-16">
-          <div className="max-w-7xl mx-auto px-4 sm:px-8 space-y-10">
-            <div className="max-w-2xl">
-              <p className="text-xs font-medium text-[#12A89D]">Safety & Account Governance</p>
-              <h2 className="text-2xl sm:text-3xl font-bold text-[#14243A] mt-1.5 [text-wrap:balance]">
-                03. Built-in trust checkpoints & common questions
-              </h2>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-              <Card className="p-5 space-y-2 transition-transform duration-200 hover:-translate-y-0.5">
-                <FileCheck2 className="w-5 h-5 text-[#12A89D]" />
-                <h3 className="text-sm font-semibold text-[#14243A]">Verified KYC Identity</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Private Aadhaar, licence numbers, and phone contacts stay isolated in protected sub-records accessible only to the owner and Operations.
-                </p>
-              </Card>
-              <Card className="p-5 space-y-2 transition-transform duration-200 hover:-translate-y-0.5">
-                <Lock className="w-5 h-5 text-[#12A89D]" />
-                <h3 className="text-sm font-semibold text-[#14243A]">4-Digit Trip Start OTP</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Trips only start after the customer shares their unique start PIN with the assigned chauffeur at the vehicle pickup point.
-                </p>
-              </Card>
-              <Card className="p-5 space-y-2 transition-transform duration-200 hover:-translate-y-0.5">
-                <Navigation className="w-5 h-5 text-[#12A89D]" />
-                <h3 className="text-sm font-semibold text-[#14243A]">Live Route & Family Share</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Generate signed, time-limited ride share links for family members showing chauffeur name, car details, and live status.
-                </p>
-              </Card>
-              <Card className="p-5 space-y-2 transition-transform duration-200 hover:-translate-y-0.5">
-                <PhoneCall className="w-5 h-5 text-[#14243A]" />
-                <h3 className="text-sm font-semibold text-[#14243A]">24x7 Hyderabad SOS Desk</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  One-tap emergency incident reporting with live coordinates and instant escalation to DriveMithra Operations and 112.
-                </p>
-              </Card>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start pt-2">
-              <div className="lg:col-span-4 space-y-2">
-                <h3 className="text-lg font-bold text-[#14243A]">
-                  Tariff, Overtime & Verification FAQs
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                  Clear answers on extra duty hours, luxury/automatic car coverage, and recurring commuter support.
-                </p>
-              </div>
-              <div className="lg:col-span-8">
-                <PortalFaqAccordion />
-              </div>
-            </div>
-          </div>
-        </section>
+        {/* Sections 4–12: Introduction, Services, How It Works, Why DriveMithra, Recruitment, About, FAQs, CTA, Footer */}
+        <LuxuryLandingEditorial
+          onBookDriver={() => {
+            document.getElementById('plan-journey')?.scrollIntoView({ behavior: 'smooth' });
+          }}
+          onBecomeDriver={() => scrollToAuth('driver', 'signup')}
+          onDriverSignIn={() => scrollToAuth('driver', 'signin')}
+          onCustomerSignIn={() => scrollToAuth('customer', 'signin')}
+          onSelectService={handleSelectServiceCard}
+        />
       </main>
-
-      {/* Quiet Footer */}
-      <footer className="border-t border-slate-200 bg-slate-50 px-4 sm:px-8 py-8">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-500">
-          <div className="space-y-1">
-            <p className="text-sm font-bold text-[#14243A] font-display">DriveMithra</p>
-            <p>Your Car. Your Driver. Your Mithra. · Hyderabad & Secunderabad · INR (₹)</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-4">
-            <a href="#rates-and-zones" className="hover:text-slate-900">
-              Rates & Zones
-            </a>
-            <a href="#how-it-works" className="hover:text-slate-900">
-              How It Works
-            </a>
-            <a href="#safety" className="hover:text-slate-900">
-              Safety
-            </a>
-            <PWAInstallButton compact />
-          </div>
-        </div>
-      </footer>
     </div>
   );
 }

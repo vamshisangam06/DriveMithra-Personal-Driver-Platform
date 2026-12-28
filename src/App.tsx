@@ -227,8 +227,17 @@ function UnauthorizedPortal({
 }
 
 function PortalRouter() {
-  const { authReady, firebaseUser, userProfile, isAdmin, activePortal, setActivePortal } =
-    useAuth();
+  const {
+    authReady,
+    firebaseUser,
+    userProfile,
+    isAdmin,
+    isSuperAdmin,
+    allowedWorkspaces,
+    hasWorkspaceAccess,
+    activePortal,
+    setActivePortal,
+  } = useAuth();
 
   if (!authReady) {
     return <SplashGate />;
@@ -242,20 +251,29 @@ function PortalRouter() {
     return <WelcomeAuthPage />;
   }
 
-  const fallbackRole =
-    userProfile?.role === 'super_admin' ? 'admin' : (userProfile?.role ?? 'customer');
-  const targetPortal = activePortal ?? (isAdmin ? 'admin' : userProfile?.role ?? null);
+  const fallbackPortal =
+    allowedWorkspaces[0] ??
+    (userProfile?.role === 'driver' ? 'driver' : userProfile?.role === 'customer' ? 'customer' : 'onboarding');
+  const targetPortal = (activePortal ?? (isSuperAdmin ? 'admin' : fallbackPortal)) as
+    | 'customer'
+    | 'driver'
+    | 'operations'
+    | 'owner'
+    | 'admin'
+    | 'developer'
+    | 'onboarding'
+    | null;
 
-  if (!targetPortal) {
+  if (!targetPortal || targetPortal === 'onboarding') {
     return <WelcomeAuthPage />;
   }
 
   if (targetPortal === 'operations') {
-    if (!isAdmin) {
+    if (!hasWorkspaceAccess('operations')) {
       return (
         <UnauthorizedPortal
           expectedRole="operations"
-          onBack={() => setActivePortal(fallbackRole)}
+          onBack={() => setActivePortal(fallbackPortal)}
         />
       );
     }
@@ -263,11 +281,11 @@ function PortalRouter() {
   }
 
   if (targetPortal === 'owner') {
-    if (!isAdmin) {
+    if (!hasWorkspaceAccess('owner')) {
       return (
         <UnauthorizedPortal
           expectedRole="owner"
-          onBack={() => setActivePortal(fallbackRole)}
+          onBack={() => setActivePortal(fallbackPortal)}
         />
       );
     }
@@ -275,11 +293,11 @@ function PortalRouter() {
   }
 
   if (targetPortal === 'developer') {
-    if (!isAdmin) {
+    if (!hasWorkspaceAccess('developer')) {
       return (
         <UnauthorizedPortal
           expectedRole="developer"
-          onBack={() => setActivePortal(fallbackRole)}
+          onBack={() => setActivePortal(fallbackPortal)}
         />
       );
     }
@@ -287,11 +305,11 @@ function PortalRouter() {
   }
 
   if (targetPortal === 'admin') {
-    if (!isAdmin) {
+    if (!hasWorkspaceAccess('admin')) {
       return (
         <UnauthorizedPortal
           expectedRole="admin"
-          onBack={() => setActivePortal(fallbackRole)}
+          onBack={() => setActivePortal(fallbackPortal)}
         />
       );
     }
@@ -299,11 +317,11 @@ function PortalRouter() {
   }
 
   if (targetPortal === 'driver') {
-    if (userProfile?.role !== 'driver' && !isAdmin) {
+    if (!hasWorkspaceAccess('driver')) {
       return (
         <UnauthorizedPortal
           expectedRole="driver"
-          onBack={() => setActivePortal(fallbackRole)}
+          onBack={() => setActivePortal(fallbackPortal)}
         />
       );
     }
@@ -311,11 +329,11 @@ function PortalRouter() {
   }
 
   if (targetPortal === 'customer') {
-    if (userProfile?.role !== 'customer' && !isAdmin) {
+    if (!hasWorkspaceAccess('customer')) {
       return (
         <UnauthorizedPortal
           expectedRole="customer"
-          onBack={() => setActivePortal(userProfile?.role === 'driver' ? 'driver' : 'onboarding')}
+          onBack={() => setActivePortal(fallbackPortal)}
         />
       );
     }

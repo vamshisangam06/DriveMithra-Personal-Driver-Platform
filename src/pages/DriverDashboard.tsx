@@ -137,7 +137,7 @@ const DOCUMENT_TYPE_LABELS: Record<DriverDocumentType, string> = {
 };
 
 export function DriverDashboard() {
-  const { firebaseUser, isAdmin, setActivePortal, signOut } = useAuth();
+  const { firebaseUser, isAdmin, allowedWorkspaces, setActivePortal, signOut } = useAuth();
   const uid = firebaseUser?.uid ?? '';
 
   const [tab, setTab] = useState<DriverTab>('home');
@@ -1065,9 +1065,8 @@ export function DriverDashboard() {
     profile: 'Profile, Ratings & Support',
   };
 
-  const authorizedWorkspaces: Exclude<PortalWorkspaceId, 'onboarding'>[] = isAdmin
-    ? ['driver', 'customer', 'operations', 'owner', 'admin', 'developer']
-    : ['driver'];
+  const authorizedWorkspaces: Exclude<PortalWorkspaceId, 'onboarding'>[] =
+    allowedWorkspaces.length > 0 ? allowedWorkspaces : ['driver'];
 
   const handleSelectDriverNav = (id: DriverNavId) => {
     setActiveNav(id);

@@ -27,11 +27,37 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
-    function isAdmin() {
-      return isSignedIn() && (
-        (request.auth.token.email == 'tharurs990@gmail.com' && request.auth.token.email_verified == true) ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+    function isSuperAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'tharurs990@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function hasActiveStaffRecord() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && (
+          !('active' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+        );
+    }
+
+    function hasPermission(perm) {
+      return isSuperAdmin() || (
+        hasActiveStaffRecord() && (
+          (
+            'permissions' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data &&
+            perm in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions
+          ) || (
+            !('permissions' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) &&
+            get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['admin', 'super_admin']
+          )
+        )
       );
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || hasActiveStaffRecord();
     }
 
     function isValidId(id) {
@@ -589,6 +615,30 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAdminAllowlist(data) {
+      return data.keys().hasAll(['uid', 'role', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'active', 'allowedWorkspaces', 'permissions', 'grantedBy', 'notes', 'grantedAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.role in ['staff', 'admin', 'super_admin']
+        && (!('email' in data) || isStringBetween(data.email, 0, 160))
+        && (!('displayName' in data) || isStringBetween(data.displayName, 0, 100))
+        && (!('active' in data) || data.active is bool)
+        && (!('allowedWorkspaces' in data) || (
+          data.allowedWorkspaces is list &&
+          data.allowedWorkspaces.size() <= 4 &&
+          data.allowedWorkspaces.hasOnly(['operations', 'owner', 'admin', 'developer'])
+        ))
+        && (!('permissions' in data) || (
+          data.permissions is list &&
+          data.permissions.size() <= 20 &&
+          (data.permissions.size() == 0 || isStringBetween(data.permissions[0], 2, 48))
+        ))
+        && (!('grantedBy' in data) || isValidId(data.grantedBy))
+        && (!('notes' in data) || isStringBetween(data.notes, 0, 300))
+        && data.grantedAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
     // =========================================================================
     // COLLECTION RULES
     // =========================================================================
@@ -598,10 +648,25 @@ service cloud.firestore {
       allow get: if isSignedIn();
     }
 
-    // Trusted Admin Allowlist
+    // Trusted Single Super Admin-Managed Staff Allowlist
     match /admins/{uid} {
-      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list, create, update, delete: if false;
+      allow get: if isValidId(uid) && (isOwner(uid) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin()
+        && isValidId(uid)
+        && isValidAdminAllowlist(incoming())
+        && incoming().uid == uid
+        && incoming().role == 'staff'
+        && incoming().grantedAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSuperAdmin()
+        && isValidId(uid)
+        && isValidAdminAllowlist(incoming())
+        && incoming().uid == existing().uid
+        && incoming().role == 'staff'
+        && incoming().grantedAt == existing().grantedAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(uid);
     }
 
     // Core Users + Split PII Subcollection
@@ -640,7 +705,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isAdmin() && isValidId(uid);
+      allow delete: if isSuperAdmin() && isValidId(uid);
 
       match /private/{contactId} {
         allow get: if isValidId(uid) && isValidId(contactId) && (isOwner(uid) || isAdmin());
@@ -761,7 +826,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          (isAdmin() && hasPermission('verify_drivers')) ||
           (
             isOwner(driverId)
             && incoming().averageRating == existing().averageRating
@@ -800,7 +865,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isAdmin() && isValidId(driverId);
+      allow delete: if isSuperAdmin() && isValidId(driverId);
 
       match /private/{infoId} {
         allow get: if isValidId(driverId) && isValidId(infoId) && (isOwner(driverId) || isAdmin());
@@ -834,6 +899,7 @@ service cloud.firestore {
         && incoming().verificationStatus == 'pending'
         && incoming().uploadedAt == request.time;
       allow update: if isAdmin()
+        && hasPermission('verify_drivers')
         && isValidId(documentId)
         && isValidDriverDocument(incoming())
         && incoming().documentId == existing().documentId
@@ -841,7 +907,7 @@ service cloud.firestore {
       allow delete: if isVerifiedIdentity()
         && isValidId(documentId)
         && (
-          isAdmin() ||
+          (isAdmin() && hasPermission('verify_drivers')) ||
           (isOwner(existing().driverId) && existing().verificationStatus in ['pending', 'rejected'])
         );
     }
@@ -885,7 +951,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          (isAdmin() && (hasPermission('ops_dispatch') || hasPermission('manage_finance'))) ||
           (
             !isTerminalBookingStatus(existing().bookingStatus)
             && isOwner(existing().customerId)
@@ -1028,7 +1094,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isAdmin() && isValidId(bookingId);
+      allow delete: if isSuperAdmin() && isValidId(bookingId);
 
       match /private/{privateId} {
         allow get, list: if isValidId(bookingId) && isSignedIn() && (
@@ -1158,17 +1224,25 @@ service cloud.firestore {
       allow delete: if isValidId(driverId) && (isOwner(driverId) || isAdmin());
     }
 
-    // Admin-Controlled Pricing Rules & Service Areas (Signed-in read, Admin write)
+    // Admin-Controlled Pricing Rules & Service Areas (Signed-in read, authorized Admin write)
     match /pricing_rules/{ruleId} {
       allow get, list: if isSignedIn();
-      allow create, update: if isAdmin() && isValidId(ruleId) && isValidPricingRule(incoming()) && incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && isValidId(ruleId);
+      allow create, update: if isAdmin()
+        && (isSuperAdmin() || hasPermission('manage_pricing'))
+        && isValidId(ruleId)
+        && isValidPricingRule(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(ruleId);
     }
 
     match /service_areas/{areaId} {
       allow get, list: if isSignedIn();
-      allow create, update: if isAdmin() && isValidId(areaId) && isValidServiceArea(incoming()) && incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && isValidId(areaId);
+      allow create, update: if isAdmin()
+        && (isSuperAdmin() || hasPermission('manage_pricing'))
+        && isValidId(areaId)
+        && isValidServiceArea(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(areaId);
     }
 
     // Financial & Ledger Collections
@@ -1238,7 +1312,8 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
       );
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin() && hasPermission('manage_finance');
+      allow delete: if isSuperAdmin();
     }
 
     match /payouts/{payoutId} {
@@ -1259,7 +1334,8 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
       );
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin() && hasPermission('manage_finance');
+      allow delete: if isSuperAdmin();
     }
 
     match /refunds/{refundId} {
@@ -1279,7 +1355,8 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
       );
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin() && hasPermission('manage_finance');
+      allow delete: if isSuperAdmin();
     }
 
     // Notifications
@@ -1314,9 +1391,9 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(notificationId);
     }
 
-    // Admin Audit Logs (Append-only by verified Admin)
+    // Admin Audit Logs (Append-only by authorized staff/Super Admin; read by Super Admin or diagnostics role)
     match /admin_audit_logs/{logId} {
-      allow get, list: if isAdmin();
+      allow get, list: if isSuperAdmin() || hasPermission('view_diagnostics');
       allow create: if isAdmin()
         && isValidId(logId)
         && isValidAdminAuditLog(incoming())
@@ -1349,6 +1426,7 @@ service cloud.firestore {
         && (!('bookingId' in incoming()) || exists(/databases/$(database)/documents/bookings/$(incoming().bookingId)));
 
       allow update: if isAdmin()
+        && hasPermission('ops_safety')
         && isValidId(incidentId)
         && isValidEmergencyIncident(incoming())
         && incoming().incidentId == existing().incidentId
@@ -1356,7 +1434,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
 
-      allow delete: if isAdmin() && isValidId(incidentId);
+      allow delete: if isSuperAdmin() && isValidId(incidentId);
     }
 
     // Support & Safety Incident Tickets
@@ -1378,6 +1456,7 @@ service cloud.firestore {
         && (!('bookingId' in incoming()) || exists(/databases/$(database)/documents/bookings/$(incoming().bookingId)));
 
       allow update: if isAdmin()
+        && hasPermission('ops_support')
         && isValidId(ticketId)
         && isValidSupportTicket(incoming())
         && incoming().ticketId == existing().ticketId
@@ -1385,7 +1464,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
 
-      allow delete: if isAdmin() && isValidId(ticketId);
+      allow delete: if isSuperAdmin() && isValidId(ticketId);
     }
 
     // Favourite Drivers (Strictly customer-owned, referencing verified driver profiles)
@@ -1513,26 +1592,28 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(reviewId);
     }
 
-    // Promotional Campaigns (Signed-in read, Admin write)
+    // Promotional Campaigns (Signed-in read, authorized Admin write)
     match /promotional_campaigns/{campaignId} {
       allow get, list: if isSignedIn();
       allow create, update: if isAdmin()
+        && (isSuperAdmin() || hasPermission('manage_campaigns'))
         && isValidId(campaignId)
         && isValidPromotionalCampaign(incoming())
         && incoming().campaignId == campaignId
         && incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && isValidId(campaignId);
+      allow delete: if isSuperAdmin() && isValidId(campaignId);
     }
 
-    // Platform System Settings (Signed-in read, Admin write)
+    // Platform System Settings (Signed-in read, authorized Admin write)
     match /system_settings/{settingId} {
       allow get, list: if isSignedIn();
       allow create, update: if isAdmin()
+        && (isSuperAdmin() || hasPermission('manage_settings'))
         && isValidId(settingId)
         && settingId == 'platform'
         && isValidSystemSettings(incoming())
         && incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && isValidId(settingId);
+      allow delete: if isSuperAdmin() && isValidId(settingId);
     }
   }
 }

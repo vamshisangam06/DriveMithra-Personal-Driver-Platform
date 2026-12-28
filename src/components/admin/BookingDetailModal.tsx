@@ -28,6 +28,7 @@ import {
   subscribeDriverLocation,
 } from '../../services/firestore';
 import { formatInr } from '../../utils/validation';
+import { extractTimestampMs } from '../../services/trackingMetrics';
 import { LiveTripMap } from '../maps/LiveTripMap';
 import {
   Button,
@@ -365,7 +366,11 @@ export function BookingDetailModal({
               </div>
               <TelemetryFreshnessLabel
                 lastUpdatedMs={
-                  driverLocation?.sharingEnabled ? nowMs - 5_000 : booking.lastLocationSyncAtMs
+                  driverLocation?.sharingEnabled === false
+                    ? null
+                    : (extractTimestampMs(driverLocation?.updatedAt) ??
+                        booking.lastLocationSyncAtMs ??
+                        null)
                 }
                 nowMs={nowMs}
               />

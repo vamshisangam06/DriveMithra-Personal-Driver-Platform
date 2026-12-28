@@ -3,6 +3,7 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  getCountFromServer,
   getDoc,
   getDocs,
   limit,
@@ -236,14 +237,25 @@ export async function fetchUserProfile(uid: string): Promise<UserProfile | null>
   }
 }
 
-export async function checkAdminDoc(uid: string): Promise<boolean> {
-  const path = `admins/${uid}`;
+export async function fetchAdminAccessDoc(
+  uid: string,
+): Promise<import('../types/domain').StaffAccessRecord | null> {
   try {
     const snap = await getDoc(doc(db, 'admins', uid));
-    return snap.exists();
+    if (!snap.exists()) return null;
+    const data = snap.data() as import('../types/domain').StaffAccessRecord;
+    return {
+      ...data,
+      uid: data.uid || uid,
+    };
   } catch {
-    return false;
+    return null;
   }
+}
+
+export async function checkAdminDoc(uid: string): Promise<boolean> {
+  const access = await fetchAdminAccessDoc(uid);
+  return Boolean(access && access.active !== false);
 }
 
 export async function fetchUserPrivateContact(uid: string): Promise<UserPrivateContact | null> {
@@ -2154,6 +2166,17 @@ export async function adminListBookings(): Promise<BookingRecord[]> {
   }
 }
 
+export async function adminGetCollectionCount(
+  collectionName: 'users' | 'drivers' | 'bookings' | 'payments',
+): Promise<number> {
+  try {
+    const snap = await getCountFromServer(collection(db, collectionName));
+    return snap.data().count;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, collectionName);
+  }
+}
+
 export async function adminListAuditLogs(): Promise<AdminAuditLog[]> {
   try {
     const snap = await getDocs(
@@ -2162,6 +2185,83 @@ export async function adminListAuditLogs(): Promise<AdminAuditLog[]> {
     return snap.docs.map((d) => d.data() as AdminAuditLog);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'admin_audit_logs');
+  }
+}
+
+export async function adminListStaffAccess(): Promise<
+  import('../types/domain').StaffAccessRecord[]
+> {
+  try {
+    const snap = await getDocs(query(collection(db, 'admins'), limit(100)));
+    return snap.docs.map((d) => {
+      const data = d.data() as import('../types/domain').StaffAccessRecord;
+      return { ...data, uid: data.uid || d.id };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'admins');
+  }
+}
+
+export async function adminSaveStaffAccess(input: {
+  uid: string;
+  email: string;
+  displayName: string;
+  active: boolean;
+  allowedWorkspaces: import('../types/domain').PrivilegedWorkspaceId[];
+  permissions: import('../types/domain').StaffPermission[];
+  notes?: string;
+  isEdit?: boolean;
+}): Promise<void> {
+  const actor = auth.currentUser;
+  if (!actor) throw new Error('Sign in as Super Admin to manage staff access.');
+  const cleanUid = input.uid.trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid)) {
+    throw new Error('Enter a valid Firebase User UID (letters, numbers, "_" or "-").');
+  }
+  const ref = doc(db, 'admins', cleanUid);
+  const now = serverTimestamp();
+  try {
+    const existing = await getDoc(ref);
+    const payload = {
+      uid: cleanUid,
+      email: input.email.trim().slice(0, 160),
+      displayName: input.displayName.trim().slice(0, 100),
+      role: 'staff' as const,
+      active: Boolean(input.active),
+      allowedWorkspaces: Array.from(new Set(input.allowedWorkspaces)).slice(0, 4),
+      permissions: Array.from(new Set(input.permissions)).slice(0, 20),
+      grantedBy: actor.uid,
+      notes: (input.notes ?? '').trim().slice(0, 300),
+      grantedAt: existing.exists() ? (existing.data().grantedAt ?? now) : now,
+      updatedAt: now,
+    };
+    await setDoc(ref, payload);
+    await writeAdminAuditLog(
+      existing.exists() || input.isEdit ? 'STAFF_ACCESS_UPDATED' : 'STAFF_ACCESS_GRANTED',
+      'admins',
+      cleanUid,
+      `${existing.exists() || input.isEdit ? 'Updated' : 'Granted'} staff access (${payload.active ? 'active' : 'suspended'}) for ${payload.email || cleanUid}: workspaces [${payload.allowedWorkspaces.join(', ')}].`,
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `admins/${cleanUid}`);
+  }
+}
+
+export async function adminRevokeStaffAccess(uid: string, emailHint?: string): Promise<void> {
+  const cleanUid = uid.trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid)) {
+    throw new Error('Invalid staff UID.');
+  }
+  try {
+    await deleteDoc(doc(db, 'admins', cleanUid));
+    await writeAdminAuditLog(
+      'STAFF_ACCESS_REVOKED',
+      'admins',
+      cleanUid,
+      `Revoked privileged staff access for ${emailHint || cleanUid}.`,
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `admins/${cleanUid}`);
   }
 }
 

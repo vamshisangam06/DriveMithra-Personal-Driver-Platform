@@ -71,9 +71,9 @@ describe('Phase 1 — Firestore Security Rules & Blueprint Integrity', () => {
   it('locks financial collections, requires server payment proofs, and prevents client tampering', () => {
     expect(rulesContent).toContain('isTerminalBookingStatus');
     expect(rulesContent).toMatch(/match \/payments\/\{paymentId\}[\s\S]*'serverProof' in incoming\(\)[\s\S]*allow delete: if isAdmin\(\)/);
-    expect(rulesContent).toMatch(/match \/driver_earnings\/\{earningId\}[\s\S]*getAfter\([\s\S]*\.paymentStatus == 'captured'[\s\S]*allow update, delete: if isAdmin\(\);/);
-    expect(rulesContent).toMatch(/match \/payouts\/\{payoutId\}[\s\S]*incoming\(\)\.payoutStatus == 'requested'[\s\S]*incoming\(\)\.amount >= 100[\s\S]*allow update, delete: if isAdmin\(\);/);
-    expect(rulesContent).toMatch(/match \/refunds\/\{refundId\}[\s\S]*incoming\(\)\.status == 'requested'[\s\S]*allow update, delete: if isAdmin\(\);/);
+    expect(rulesContent).toMatch(/match \/driver_earnings\/\{earningId\}[\s\S]*getAfter\([\s\S]*\.paymentStatus == 'captured'[\s\S]*allow update: if isAdmin\(\) && hasPermission\('manage_finance'\);[\s\S]*allow delete: if isSuperAdmin\(\);/);
+    expect(rulesContent).toMatch(/match \/payouts\/\{payoutId\}[\s\S]*incoming\(\)\.payoutStatus == 'requested'[\s\S]*incoming\(\)\.amount >= 100[\s\S]*allow update: if isAdmin\(\) && hasPermission\('manage_finance'\);[\s\S]*allow delete: if isSuperAdmin\(\);/);
+    expect(rulesContent).toMatch(/match \/refunds\/\{refundId\}[\s\S]*incoming\(\)\.status == 'requested'[\s\S]*allow update: if isAdmin\(\) && hasPermission\('manage_finance'\);[\s\S]*allow delete: if isSuperAdmin\(\);/);
     expect(rulesContent).toContain("incoming().bookingStatus == 'payment_completed'");
   });
 
@@ -99,5 +99,28 @@ describe('Phase 1 — Firestore Security Rules & Blueprint Integrity', () => {
     expect(rulesContent).toMatch(
       /match \/system_settings\/\{settingId\}[\s\S]*allow create, update: if isAdmin\(\)[\s\S]*settingId == 'platform'/,
     );
+  });
+
+  it('enforces single Super Admin control over staff allowlist and prevents staff escalation', () => {
+    expect(rulesContent).toContain('function isSuperAdmin()');
+    expect(rulesContent).toContain('function hasActiveStaffRecord()');
+    expect(rulesContent).toContain('function hasPermission(perm)');
+    expect(rulesContent).toContain('function isValidAdminAllowlist(data)');
+    expect(rulesContent).toMatch(
+      /match \/admins\/\{uid\}[\s\S]*allow list: if isSuperAdmin\(\);[\s\S]*incoming\(\)\.role == 'staff'/,
+    );
+    expect(rulesContent).toContain("hasPermission('manage_pricing')");
+    expect(rulesContent).toContain("hasPermission('manage_campaigns')");
+    expect(rulesContent).toContain("hasPermission('manage_settings')");
+    expect(rulesContent).toContain("hasPermission('view_diagnostics')");
+    expect(rulesContent).toContain("hasPermission('verify_drivers')");
+    expect(rulesContent).toContain("hasPermission('ops_dispatch')");
+    expect(rulesContent).toContain("hasPermission('ops_safety')");
+    expect(rulesContent).toContain("hasPermission('ops_support')");
+    expect(rulesContent).toContain("hasPermission('manage_finance')");
+    expect(rulesContent).toMatch(/match \/drivers\/\{driverId\}[\s\S]*allow delete: if isSuperAdmin\(\) && isValidId\(driverId\);/);
+    expect(rulesContent).toMatch(/match \/bookings\/\{bookingId\}[\s\S]*allow delete: if isSuperAdmin\(\) && isValidId\(bookingId\);/);
+    expect(rulesContent).toMatch(/match \/emergency_incidents\/\{incidentId\}[\s\S]*allow delete: if isSuperAdmin\(\) && isValidId\(incidentId\);/);
+    expect(rulesContent).toMatch(/match \/support_tickets\/\{ticketId\}[\s\S]*allow delete: if isSuperAdmin\(\) && isValidId\(ticketId\);/);
   });
 });

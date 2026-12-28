@@ -17,12 +17,10 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { auth, testConnection } from '../firebase/config';
 import {
+  adminGetCollectionCount,
   adminListAuditLogs,
-  adminListBookings,
-  adminListDrivers,
-  adminListPayments,
-  adminListUsers,
 } from '../services/firestore';
+import { extractTimestampMs } from '../services/trackingMetrics';
 import type { AdminAuditLog, PortalWorkspaceId } from '../types/domain';
 import {
   Button,
@@ -99,7 +97,17 @@ function formatUptime(secs: number): string {
 }
 
 export function DeveloperPortal() {
-  const { firebaseUser, userProfile, isAdmin, setActivePortal, signOut } = useAuth();
+  const {
+    firebaseUser,
+    userProfile,
+    isSuperAdmin,
+    allowedWorkspaces,
+    hasWorkspaceAccess,
+    roleLabel,
+    setActivePortal,
+    signOut,
+  } = useAuth();
+  const canAccessDeveloper = hasWorkspaceAccess('developer');
   const [section, setSection] = useState<DevSection>('overview');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -124,7 +132,7 @@ export function DeveloperPortal() {
   const [copied, setCopied] = useState(false);
 
   const loadDiagnostics = useCallback(async (isRefresh = false) => {
-    if (!isAdmin) return;
+    if (!canAccessDeveloper) return;
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
     setError(null);
@@ -132,16 +140,16 @@ export function DeveloperPortal() {
       const token = await auth.currentUser?.getIdToken();
       if (!token) throw new Error('Firebase ID token required for system diagnostics.');
 
-      const [diagRes, fsOk, logs, uList, dList, bList, pList] = await Promise.all([
+      const [diagRes, fsOk, logsRes, uRes, dRes, bRes, pRes] = await Promise.all([
         fetch('/api/system/diagnostics', {
           headers: { Authorization: `Bearer ${token}` },
         }),
         testConnection(),
-        adminListAuditLogs(),
-        adminListUsers(),
-        adminListDrivers(),
-        adminListBookings(),
-        adminListPayments(),
+        Promise.allSettled([adminListAuditLogs()]).then(([r]) => r),
+        Promise.allSettled([adminGetCollectionCount('users')]).then(([r]) => r),
+        Promise.allSettled([adminGetCollectionCount('drivers')]).then(([r]) => r),
+        Promise.allSettled([adminGetCollectionCount('bookings')]).then(([r]) => r),
+        Promise.allSettled([adminGetCollectionCount('payments')]).then(([r]) => r),
       ]);
 
       if (!diagRes.ok) {
@@ -152,12 +160,12 @@ export function DeveloperPortal() {
       const diagJson = (await diagRes.json()) as SystemDiagnostics;
       setDiagnostics(diagJson);
       setFirestoreReachable(fsOk);
-      setAuditLogs(logs);
+      setAuditLogs(logsRes.status === 'fulfilled' ? logsRes.value : []);
       setCounts({
-        users: uList.length,
-        drivers: dList.length,
-        bookings: bList.length,
-        payments: pList.length,
+        users: uRes.status === 'fulfilled' ? uRes.value : 0,
+        drivers: dRes.status === 'fulfilled' ? dRes.value : 0,
+        bookings: bRes.status === 'fulfilled' ? bRes.value : 0,
+        payments: pRes.status === 'fulfilled' ? pRes.value : 0,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load technical diagnostics.');
@@ -165,7 +173,7 @@ export function DeveloperPortal() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [isAdmin]);
+  }, [canAccessDeveloper]);
 
   useEffect(() => {
     void loadDiagnostics(false);
@@ -205,14 +213,13 @@ export function DeveloperPortal() {
     { id: 'audit', label: 'Audit Events', group: 'Security', icon: ClipboardList, badge: auditLogs.length },
   ];
 
-  const authorizedWorkspaces: Exclude<PortalWorkspaceId, 'onboarding'>[] = isAdmin
-    ? ['developer', 'admin', 'operations', 'owner', 'customer', 'driver']
-    : [];
+  const authorizedWorkspaces: Exclude<PortalWorkspaceId, 'onboarding'>[] = allowedWorkspaces;
 
   const handleDownloadSnapshot = () => {
     if (!diagnostics) return;
     const payload = {
       exportedAt: new Date().toISOString(),
+      dataScope: 'aggregate_counts_only',
       firestoreReachable,
       collectionCounts: counts,
       diagnostics,
@@ -255,10 +262,12 @@ export function DeveloperPortal() {
 
   return (
     <PermissionGuard
-      allowed={isAdmin}
+      allowed={canAccessDeveloper}
       workspaceName="Developer"
       onReturn={() =>
-        setActivePortal(userProfile?.role === 'super_admin' ? 'admin' : (userProfile?.role ?? 'customer'))
+        setActivePortal(
+          allowedWorkspaces[0] ?? (userProfile?.role === 'driver' ? 'driver' : 'customer'),
+        )
       }
     >
       <WorkspaceShell
@@ -270,7 +279,7 @@ export function DeveloperPortal() {
         pageTitle={SECTION_TITLES[section]}
         breadcrumbs={['DriveMithra', 'Developer', SECTION_TITLES[section]]}
         userEmail={firebaseUser?.email}
-        userRoleLabel="Platform Engineering"
+        userRoleLabel={roleLabel}
         authorizedWorkspaces={authorizedWorkspaces}
         onSwitchWorkspace={(target) => setActivePortal(target)}
         onSignOut={() => void signOut()}
@@ -434,10 +443,10 @@ export function DeveloperPortal() {
               {section === 'firebase' && (
                 <div className="space-y-6">
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                    <KpiCard label="Users Loaded" value={counts?.users ?? 0} subtext="users collection sample" />
-                    <KpiCard label="Drivers Loaded" value={counts?.drivers ?? 0} subtext="drivers collection sample" />
-                    <KpiCard label="Bookings Loaded" value={counts?.bookings ?? 0} subtext="bookings collection sample" />
-                    <KpiCard label="Payments Loaded" value={counts?.payments ?? 0} subtext="payments collection sample" />
+                    <KpiCard label="Users" value={counts?.users ?? 0} subtext="Aggregate count (no PII loaded)" />
+                    <KpiCard label="Drivers" value={counts?.drivers ?? 0} subtext="Aggregate count (no PII loaded)" />
+                    <KpiCard label="Bookings" value={counts?.bookings ?? 0} subtext="Aggregate count only" />
+                    <KpiCard label="Payments" value={counts?.payments ?? 0} subtext="Aggregate count only" />
                   </div>
                   <Card className="space-y-2">
                     <h2 className="text-base font-bold text-[#14243A] font-display">Firestore Health</h2>
@@ -446,29 +455,37 @@ export function DeveloperPortal() {
                       label={firestoreReachable ? 'Live server connectivity confirmed' : 'Unable to reach Firestore'}
                     />
                     <p className="text-xs text-[#68778A]">
-                      Security rules enforce verified identity checks, strict field whitelists, and owner/admin access scoping on all collections.
+                      Security rules enforce verified identity checks, strict field whitelists, and action-level RBAC. Collection counters use server-side aggregation so customer, driver, and payment document payloads are never loaded into the Developer Console.
                     </p>
                   </Card>
                 </div>
               )}
 
               {section === 'auth' && (
-                <Card className="space-y-3">
-                  <h2 className="text-base font-bold text-[#14243A] font-display">Authentication Status</h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                <Card className="space-y-4">
+                  <h2 className="text-base font-bold text-[#14243A] font-display">Authentication & Access Control</h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
                     <div className="p-3.5 rounded-lg bg-[#F5F7FA] border border-slate-200">
                       <p className="text-xs text-[#68778A]">Verification Mode</p>
-                      <p className="font-semibold text-[#14243A] mt-0.5">Firebase ID Token (Bearer)</p>
+                      <p className="font-semibold text-[#14243A] mt-0.5">
+                        {diagnostics?.security.adminAuthMode || 'Firebase ID Token (Bearer)'}
+                      </p>
                     </div>
                     <div className="p-3.5 rounded-lg bg-[#F5F7FA] border border-slate-200">
-                      <p className="text-xs text-[#68778A]">Current Admin Verified</p>
+                      <p className="text-xs text-[#68778A]">Session Identity</p>
                       <p className="font-semibold text-[#16865B] mt-0.5">
                         {firebaseUser?.emailVerified ? 'Verified Email Session' : 'Unverified'}
                       </p>
                     </div>
+                    <div className="p-3.5 rounded-lg bg-[#F5F7FA] border border-slate-200">
+                      <p className="text-xs text-[#68778A]">Privilege Tier</p>
+                      <p className="font-semibold text-[#14243A] mt-0.5">
+                        {isSuperAdmin ? 'Single Super Admin' : roleLabel}
+                      </p>
+                    </div>
                   </div>
                   <p className="text-xs text-[#68778A]">
-                    Role selection on login screens never grants access. All privileged portals and backend endpoints re-verify Firebase ID tokens and admin authorization.
+                    Role selection on login screens never grants access. All privileged portals, Firestore rules, and backend endpoints enforce verified ID tokens and trusted Super Admin / staff allowlists.
                   </p>
                 </Card>
               )}
@@ -546,6 +563,19 @@ export function DeveloperPortal() {
                     emptyTitle="No matching audit events"
                     emptyDescription="Administrative actions will be recorded here automatically."
                     columns={[
+                      {
+                        key: 'timestamp',
+                        header: 'Time',
+                        sortValue: (l) => extractTimestampMs(l.createdAt) ?? 0,
+                        render: (l) => {
+                          const ms = extractTimestampMs(l.createdAt);
+                          return (
+                            <span className="text-xs text-[#68778A] tabular-nums whitespace-nowrap">
+                              {ms ? new Date(ms).toLocaleString() : '—'}
+                            </span>
+                          );
+                        },
+                      },
                       {
                         key: 'action',
                         header: 'Action',

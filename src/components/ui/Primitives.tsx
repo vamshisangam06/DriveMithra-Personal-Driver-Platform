@@ -85,7 +85,7 @@ export function KpiCard({
   };
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between gap-2">
+    <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between gap-2 transition-all duration-200 hover:border-slate-300 hover:shadow-sm animate-card-reveal">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-medium text-[#68778A] truncate">{label}</p>
         {icon ? <span className="text-[#68778A] shrink-0">{icon}</span> : null}

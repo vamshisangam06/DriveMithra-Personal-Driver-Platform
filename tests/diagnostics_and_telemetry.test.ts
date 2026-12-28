@@ -159,5 +159,166 @@ describe('DriveMithra 2.0 — Telemetry Freshness & Diagnostics Security', () =>
     );
     expect(shell).toContain("e.key === 'Escape'");
     expect(shell).toContain('aria-label="Toggle search bar"');
+    expect(shell).toContain('PanelLeftClose');
+    expect(shell).toContain('PanelLeftOpen');
+    expect(shell).toContain('aria-pressed={sidebarCollapsed}');
+    expect(shell).toContain('Find a page...');
+    expect(shell).toContain('No matching pages');
+    expect(shell).toContain("aria-current={active ? 'page' : undefined}");
+    expect(shell).toContain('lg:w-[72px]');
+  });
+
+  it('enforces single Super Admin & restricted Staff RBAC without trusting profile.role', async () => {
+    const { resolveAccessRights } = await import('../src/utils/rbac');
+
+    // Spoofed user-editable profile role MUST NEVER grant privileged workspaces
+    const spoofed = resolveAccessRights({
+      isSuperAdmin: false,
+      staffAccess: null,
+      registeredRole: 'super_admin',
+    });
+    expect(spoofed.hasPrivilegedAccess).toBe(false);
+    expect(spoofed.allowedWorkspaces).toEqual([]);
+    expect(spoofed.permissions).toEqual([]);
+
+    // Single Super Admin gets full access across all portals
+    const superAdmin = resolveAccessRights({
+      isSuperAdmin: true,
+      staffAccess: null,
+      registeredRole: null,
+    });
+    expect(superAdmin.hasPrivilegedAccess).toBe(true);
+    expect(superAdmin.allowedWorkspaces).toContain('operations');
+    expect(superAdmin.allowedWorkspaces).toContain('owner');
+    expect(superAdmin.allowedWorkspaces).toContain('admin');
+    expect(superAdmin.allowedWorkspaces).toContain('developer');
+
+    // Restricted Operations staff sees ONLY operations workspace & assigned actions
+    const opsStaff = resolveAccessRights({
+      isSuperAdmin: false,
+      staffAccess: {
+        uid: 'staff_1',
+        role: 'staff',
+        active: true,
+        allowedWorkspaces: ['operations'],
+        permissions: ['ops_dispatch', 'ops_support'],
+      },
+      registeredRole: 'customer',
+    });
+    expect(opsStaff.hasPrivilegedAccess).toBe(true);
+    expect(opsStaff.allowedWorkspaces).toEqual(['operations', 'customer']);
+    expect(opsStaff.permissions).toEqual(['ops_dispatch', 'ops_support']);
+
+    // Suspended staff immediately loses privileged access
+    const suspended = resolveAccessRights({
+      isSuperAdmin: false,
+      staffAccess: {
+        uid: 'staff_2',
+        role: 'staff',
+        active: false,
+        allowedWorkspaces: ['admin', 'operations'],
+        permissions: ['verify_drivers'],
+      },
+      registeredRole: 'customer',
+    });
+    expect(suspended.hasPrivilegedAccess).toBe(false);
+    expect(suspended.allowedWorkspaces).toEqual(['customer']);
+
+    // Source-level guarantee that AuthContext never trusts profile.role for admin rights
+    const authCtx = fs.readFileSync(path.resolve(ROOT, 'src/context/AuthContext.tsx'), 'utf8');
+    expect(authCtx).not.toContain("profile?.role === 'admin'");
+    expect(authCtx).not.toContain("profile?.role === 'super_admin'");
+    expect(authCtx).toContain('resolveAccessRights');
+
+    // Action-level permission guards inside Operations and Admin portals
+    const opsSrc = fs.readFileSync(path.resolve(ROOT, 'src/pages/OperationsPortal.tsx'), 'utf8');
+    expect(opsSrc).toContain("hasPermission('ops_dispatch')");
+    expect(opsSrc).toContain("hasPermission('ops_support')");
+    expect(opsSrc).toContain("hasPermission('ops_safety')");
+
+    const adminSrc = fs.readFileSync(path.resolve(ROOT, 'src/pages/AdminDashboard.tsx'), 'utf8');
+    expect(adminSrc).toContain("hasPermission('verify_drivers')");
+    expect(adminSrc).toContain("hasPermission('manage_pricing')");
+    expect(adminSrc).toContain("hasPermission('manage_finance')");
+    expect(adminSrc).toContain("hasPermission('manage_campaigns')");
+    expect(adminSrc).toContain("hasPermission('manage_settings')");
+
+    // Persisted sidebar collapse state and graceful Developer diagnostics loading
+    const shellSrc = fs.readFileSync(
+      path.resolve(ROOT, 'src/components/workspace/WorkspaceShell.tsx'),
+      'utf8',
+    );
+    expect(shellSrc).toContain('drivemithra_sidebar_collapsed');
+
+    const devSrc = fs.readFileSync(path.resolve(ROOT, 'src/pages/DeveloperPortal.tsx'), 'utf8');
+    expect(devSrc).toContain('Promise.allSettled');
+    expect(devSrc).toContain('adminGetCollectionCount');
+    expect(devSrc).not.toContain('adminListUsers(');
+    expect(devSrc).not.toContain('adminListDrivers(');
+    expect(devSrc).not.toContain('adminListBookings(');
+    expect(devSrc).not.toContain('adminListPayments(');
+    expect(devSrc).toContain("dataScope: 'aggregate_counts_only'");
+    expect(devSrc).toContain('extractTimestampMs(l.createdAt)');
+
+    // Operations Portal and BookingDetailModal must never fabricate live GPS freshness when driver sharing is stale
+    expect(opsSrc).toContain('extractTimestampMs(liveDriverLoc?.updatedAt)');
+    expect(opsSrc).not.toContain('nowMs - 5_000');
+
+    const modalSrc = fs.readFileSync(
+      path.resolve(ROOT, 'src/components/admin/BookingDetailModal.tsx'),
+      'utf8',
+    );
+    expect(modalSrc).toContain('extractTimestampMs(driverLocation?.updatedAt)');
+    expect(modalSrc).not.toContain('nowMs - 5_000');
+
+    // Admin Dashboard must guard audit log listing behind view_diagnostics permission
+    expect(adminSrc).toContain('canViewDiagnostics ? adminListAuditLogs()');
+    expect(adminSrc).toContain('downloadRevenueReportCsv(payments.filter((p) => ids.has(p.bookingId)))');
+
+    // API must enforce granular action permissions on refunds and diagnostics
+    const apiSrc = fs.readFileSync(path.resolve(ROOT, 'server/routes/api.ts'), 'utf8');
+    expect(apiSrc).toContain("hasApiPermission(req, 'manage_finance')");
+    expect(apiSrc).toContain("hasApiPermission(req, 'view_diagnostics')");
+
+    // WorkspaceShell Cmd/Ctrl+K search and Cmd/Ctrl+B collapsible rail shortcuts
+    expect(shellSrc).toContain("e.key.toLowerCase() === 'k'");
+    expect(shellSrc).toContain("e.key.toLowerCase() === 'b'");
+    expect(shellSrc).toContain('aria-label="Expand sidebar and search pages"');
+    expect(shellSrc).toContain('ArrowLeftRight');
+  });
+
+  it('integrates the DriveMithra luxury landing page with the CustomerDashboard booking draft handoff', () => {
+    const landingSrc = fs.readFileSync(
+      path.resolve(ROOT, 'src/components/portal/LuxuryLandingPage.tsx'),
+      'utf8',
+    );
+    expect(landingSrc).toContain("export const PENDING_BOOKING_DRAFT_KEY = 'drivemithra_pending_booking_draft'");
+    expect(landingSrc).toContain('Your Journey. Your Driver. Your Way.');
+    expect(landingSrc).toContain('Plan Your Journey');
+    expect(landingSrc).toContain('The Right Driver for Every Occasion.');
+    expect(landingSrc).toContain('Your Skills. Your Journey. Your Opportunity.');
+
+    // Verify landing page uses real backend BookingCategory values
+    expect(landingSrc).toContain("bookingType: 'one_way'");
+    expect(landingSrc).toContain("bookingType: 'full_day'");
+    expect(landingSrc).toContain("bookingType: 'round_trip'");
+    expect(landingSrc).toContain("bookingType: 'hourly'");
+
+    const welcomeSrc = fs.readFileSync(
+      path.resolve(ROOT, 'src/pages/WelcomeAuthPage.tsx'),
+      'utf8',
+    );
+    expect(welcomeSrc).toContain('<LuxuryLandingHeader');
+    expect(welcomeSrc).toContain('<LuxuryLandingHero');
+    expect(welcomeSrc).toContain('<LuxuryLandingEditorial');
+
+    const customerSrc = fs.readFileSync(
+      path.resolve(ROOT, 'src/pages/CustomerDashboard.tsx'),
+      'utf8',
+    );
+    expect(customerSrc).toContain('PENDING_BOOKING_DRAFT_KEY');
+    expect(customerSrc).toContain("window.sessionStorage.removeItem(PENDING_BOOKING_DRAFT_KEY)");
+    expect(customerSrc).toContain("setTab('home')");
+    expect(customerSrc).toContain("setActiveNav('home')");
   });
 });

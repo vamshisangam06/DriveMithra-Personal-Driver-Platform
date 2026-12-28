@@ -22,10 +22,12 @@ import {
   Star,
   Tag,
   UserCheck,
+  UserCog,
   Users,
   Wallet,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { extractTimestampMs } from '../services/trackingMetrics';
 import { PWAInstallButton } from '../components/pwa/PWAControls';
 import {
   adminListAuditLogs,
@@ -80,6 +82,7 @@ import {
 } from '../../server/services/reportingService';
 import { LiveTripMap } from '../components/maps/LiveTripMap';
 import { BookingDetailModal } from '../components/admin/BookingDetailModal';
+import { StaffManagementPanel } from '../components/admin/StaffManagementPanel';
 import { WorkspaceShell, type WorkspaceNavItem } from '../components/workspace/WorkspaceShell';
 import type {
   AdminAuditLog,
@@ -133,10 +136,27 @@ type AdminSection =
   | 'pricing'
   | 'areas'
   | 'settings'
+  | 'staff'
   | 'audit';
 
 export function AdminDashboard() {
-  const { firebaseUser, userProfile, setActivePortal, signOut } = useAuth();
+  const {
+    firebaseUser,
+    userProfile,
+    isSuperAdmin,
+    allowedWorkspaces,
+    hasPermission,
+    roleLabel,
+    setActivePortal,
+    signOut,
+  } = useAuth();
+  const canVerifyDrivers = hasPermission('verify_drivers');
+  const canManagePricing = hasPermission('manage_pricing');
+  const canManageFinance = hasPermission('manage_finance');
+  const canManageCampaigns = hasPermission('manage_campaigns');
+  const canManageSettings = hasPermission('manage_settings');
+  const canDispatch = hasPermission('ops_dispatch');
+  const canViewDiagnostics = hasPermission('view_diagnostics');
 
   const [section, setSection] = useState<AdminSection>('overview');
   const [loading, setLoading] = useState(true);
@@ -309,7 +329,7 @@ export function AdminDashboard() {
         adminListBookings(),
         listPricingRules(),
         listServiceAreas(),
-        adminListAuditLogs(),
+        canViewDiagnostics ? adminListAuditLogs().catch(() => []) : Promise.resolve([]),
         adminListEmergencyIncidents(),
         adminListSupportTickets(),
         adminListPayments(),
@@ -347,7 +367,7 @@ export function AdminDashboard() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canViewDiagnostics]);
 
   useEffect(() => {
     void loadAll();
@@ -371,6 +391,10 @@ export function AdminDashboard() {
     status: DriverProfile['verificationStatus'],
     reason?: string,
   ) => {
+    if (!canVerifyDrivers) {
+      setError('Your staff role does not have driver KYC verification permission.');
+      return;
+    }
     setError(null);
     try {
       await adminUpdateDriverVerification(driverId, status, reason);
@@ -464,6 +488,10 @@ export function AdminDashboard() {
 
   const handleSaveRule = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManagePricing) {
+      setError('Your staff role does not have pricing management permission.');
+      return;
+    }
     if (!editingRule) return;
     setSavingRule(true);
     setError(null);
@@ -534,6 +562,10 @@ export function AdminDashboard() {
 
   const handleSavePromo = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManageCampaigns) {
+      setError('Your staff role does not have promotional campaign permission.');
+      return;
+    }
     setSavingPromo(true);
     setError(null);
     try {
@@ -561,6 +593,10 @@ export function AdminDashboard() {
 
   const handleSaveSystemSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManageSettings) {
+      setError('Your staff role does not have platform settings permission.');
+      return;
+    }
     setSavingSysSettings(true);
     setSysSettingsSavedMsg(null);
     setError(null);
@@ -607,6 +643,10 @@ export function AdminDashboard() {
 
   const handleConfirmManualAssign = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canDispatch) {
+      setError('Your staff role does not have driver dispatch permission.');
+      return;
+    }
     if (!assignTarget || !selectedDriverId) return;
     const chosenDriver = drivers.find((d) => d.driverId === selectedDriverId);
     if (!chosenDriver) return;
@@ -686,6 +726,10 @@ export function AdminDashboard() {
   const handleProcessPayoutAction = async (
     nextStatus: 'approved' | 'processed' | 'rejected',
   ) => {
+    if (!canManageFinance) {
+      setError('Your staff role does not have finance settlement permission.');
+      return;
+    }
     if (!activePayout) return;
     setProcessingPayout(true);
     setError(null);
@@ -702,6 +746,10 @@ export function AdminDashboard() {
   };
 
   const handleProcessRefundAction = async (action: 'processed' | 'rejected') => {
+    if (!canManageFinance) {
+      setError('Your staff role does not have refund processing permission.');
+      return;
+    }
     if (!activeRefund) return;
     setProcessingRefund(true);
     setError(null);
@@ -777,17 +825,34 @@ export function AdminDashboard() {
     { id: 'live_ops', label: 'Live Operations', group: 'Operations', icon: Radio },
     { id: 'bookings', label: 'Bookings', group: 'Operations', icon: CalendarClock },
     { id: 'customers', label: 'Customers', group: 'Operations', icon: Users },
-    { id: 'drivers', label: 'Drivers & KYC', group: 'Operations', icon: BadgeCheck },
-    { id: 'payments', label: 'Payments & Refunds', group: 'Finance', icon: CreditCard },
-    { id: 'payouts', label: 'Earnings & Payouts', group: 'Finance', icon: Wallet },
-    { id: 'pricing', label: 'Pricing Rules', group: 'Finance', icon: IndianRupee },
+    ...(canVerifyDrivers
+      ? [{ id: 'drivers' as AdminSection, label: 'Drivers & KYC', group: 'Operations', icon: BadgeCheck }]
+      : []),
+    ...(canManageFinance
+      ? [
+          { id: 'payments' as AdminSection, label: 'Payments & Refunds', group: 'Finance', icon: CreditCard },
+          { id: 'payouts' as AdminSection, label: 'Earnings & Payouts', group: 'Finance', icon: Wallet },
+        ]
+      : []),
+    ...(canManagePricing
+      ? [{ id: 'pricing' as AdminSection, label: 'Pricing Rules', group: 'Finance', icon: IndianRupee }]
+      : []),
     { id: 'reviews', label: 'Reviews', group: 'Customer Experience', icon: Star },
     { id: 'support', label: 'Support', group: 'Customer Experience', icon: LifeBuoy },
     { id: 'incidents', label: 'Safety & SOS', group: 'Customer Experience', icon: ShieldAlert },
-    { id: 'areas', label: 'Service Areas', group: 'Management', icon: MapPin },
+    ...(canManagePricing
+      ? [{ id: 'areas' as AdminSection, label: 'Service Areas', group: 'Management', icon: MapPin }]
+      : []),
     { id: 'reports', label: 'Reports & Analytics', group: 'Management', icon: BarChart3 },
-    { id: 'settings', label: 'Campaigns & Settings', group: 'System', icon: Settings },
-    { id: 'audit', label: 'Audit Logs', group: 'System', icon: ClipboardList },
+    ...(canManageCampaigns || canManageSettings
+      ? [{ id: 'settings' as AdminSection, label: 'Campaigns & Settings', group: 'System', icon: Settings }]
+      : []),
+    ...(isSuperAdmin
+      ? [{ id: 'staff' as AdminSection, label: 'Staff & Permissions', group: 'System', icon: UserCog }]
+      : []),
+    ...(isSuperAdmin || canViewDiagnostics
+      ? [{ id: 'audit' as AdminSection, label: 'Audit Logs', group: 'System', icon: ClipboardList }]
+      : []),
   ];
 
   const activeNavLabel = navItems.find((n) => n.id === section)?.label ?? section;
@@ -805,8 +870,8 @@ export function AdminDashboard() {
       pageTitle={activeNavLabel}
       breadcrumbs={['DriveMithra', 'Admin', activeNavLabel]}
       userEmail={firebaseUser?.email}
-      userRoleLabel="Platform Administrator"
-      authorizedWorkspaces={['admin', 'operations', 'owner', 'developer', 'customer', 'driver']}
+      userRoleLabel={roleLabel}
+      authorizedWorkspaces={allowedWorkspaces}
       onSwitchWorkspace={(target) => setActivePortal(target)}
       onSignOut={() => void signOut()}
       onRefresh={() => void loadAll()}
@@ -816,10 +881,12 @@ export function AdminDashboard() {
       headerActions={
         <div className="flex items-center gap-2 shrink-0">
           <PWAInstallButton compact />
-          <Button variant="secondary" size="sm" onClick={handleSeedDefaults} disabled={seeding}>
-            <Database className="w-4 h-4" />
-            <span className="hidden xl:inline">{seeding ? 'Syncing...' : 'Sync Hyderabad Defaults'}</span>
-          </Button>
+          {canManagePricing ? (
+            <Button variant="secondary" size="sm" onClick={handleSeedDefaults} disabled={seeding}>
+              <Database className="w-4 h-4" />
+              <span className="hidden xl:inline">{seeding ? 'Syncing...' : 'Sync Hyderabad Defaults'}</span>
+            </Button>
+          ) : null}
         </div>
       }
     >
@@ -2293,7 +2360,10 @@ export function AdminDashboard() {
                         <Button
                           size="sm"
                           variant="secondary"
-                          onClick={() => downloadRevenueReportCsv(payments)}
+                          onClick={() => {
+                            const ids = new Set(filteredReportBookings.map((b) => b.bookingId));
+                            downloadRevenueReportCsv(payments.filter((p) => ids.has(p.bookingId)));
+                          }}
                         >
                           <Download className="w-3.5 h-3.5" />
                           Revenue CSV
@@ -2748,27 +2818,55 @@ export function AdminDashboard() {
                 </div>
               ) : null}
 
+              {section === 'staff' ? (
+                <StaffManagementPanel isSuperAdmin={isSuperAdmin} searchTerm={searchTerm} />
+              ) : null}
+
               {section === 'audit' ? (
                 <DataTable
-                  rows={auditLogs}
+                  rows={auditLogs.filter((l) => {
+                    const q = searchTerm.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      l.action.toLowerCase().includes(q) ||
+                      (l.actorEmail ?? '').toLowerCase().includes(q) ||
+                      (l.targetCollection ?? '').toLowerCase().includes(q) ||
+                      (l.summary ?? '').toLowerCase().includes(q)
+                    );
+                  })}
                   rowKey={(l) => l.logId}
-                  emptyTitle="No audit logs yet"
-                  emptyDescription="Administrative approvals, pricing changes, and zone updates are logged here."
+                  emptyTitle="No audit logs found"
+                  emptyDescription="Administrative approvals, pricing changes, staff permission updates, and zone updates are logged here."
                   columns={[
+                    {
+                      key: 'time',
+                      header: 'Time',
+                      sortValue: (l) => extractTimestampMs(l.createdAt) ?? 0,
+                      render: (l) => {
+                        const ms = extractTimestampMs(l.createdAt);
+                        return (
+                          <span className="text-xs text-[#68778A] tabular-nums whitespace-nowrap">
+                            {ms ? new Date(ms).toLocaleString() : '—'}
+                          </span>
+                        );
+                      },
+                    },
                     {
                       key: 'action',
                       header: 'Action',
-                      render: (l) => <span className="font-mono text-xs font-semibold">{l.action}</span>,
+                      sortValue: (l) => l.action,
+                      render: (l) => <span className="font-mono text-xs font-semibold text-[#14243A]">{l.action}</span>,
                     },
                     {
                       key: 'actor',
                       header: 'Admin',
-                      render: (l) => <span className="text-xs text-slate-600">{l.actorEmail}</span>,
+                      sortValue: (l) => l.actorEmail,
+                      render: (l) => <span className="text-xs text-[#68778A]">{l.actorEmail}</span>,
                     },
                     {
                       key: 'summary',
                       header: 'Summary',
-                      render: (l) => <span className="text-sm text-slate-800">{l.summary}</span>,
+                      render: (l) => <span className="text-sm text-[#172B43]">{l.summary}</span>,
                     },
                   ]}
                 />

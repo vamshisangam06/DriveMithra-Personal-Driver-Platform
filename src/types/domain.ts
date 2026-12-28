@@ -9,6 +9,36 @@ export type PortalWorkspaceId =
   | 'developer'
   | 'onboarding';
 
+export type PrivilegedWorkspaceId = 'operations' | 'owner' | 'admin' | 'developer';
+
+export type StaffAccessRole = 'staff' | 'admin' | 'super_admin';
+
+export type StaffPermission =
+  | 'ops_dispatch'
+  | 'ops_support'
+  | 'ops_safety'
+  | 'verify_drivers'
+  | 'view_analytics'
+  | 'manage_pricing'
+  | 'manage_finance'
+  | 'manage_campaigns'
+  | 'manage_settings'
+  | 'view_diagnostics';
+
+export interface StaffAccessRecord {
+  uid: string;
+  email?: string;
+  displayName?: string;
+  role: StaffAccessRole;
+  active?: boolean;
+  allowedWorkspaces?: PrivilegedWorkspaceId[];
+  permissions?: StaffPermission[];
+  grantedBy?: string;
+  notes?: string;
+  grantedAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export type AccountStatus = 'active' | 'suspended' | 'pending_verification';
 
 export type DriverVerificationStatus =

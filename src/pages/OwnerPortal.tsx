@@ -113,7 +113,16 @@ function HorizontalBarChart({
 }
 
 export function OwnerPortal() {
-  const { firebaseUser, userProfile, isAdmin, setActivePortal, signOut } = useAuth();
+  const {
+    firebaseUser,
+    userProfile,
+    allowedWorkspaces,
+    hasWorkspaceAccess,
+    roleLabel,
+    setActivePortal,
+    signOut,
+  } = useAuth();
+  const canAccessOwner = hasWorkspaceAccess('owner');
   const [section, setSection] = useState<OwnerSection>('overview');
   const [dateRange, setDateRange] = useState<ReportDateRange>('30d');
   const [search, setSearch] = useState('');
@@ -130,7 +139,7 @@ export function OwnerPortal() {
   const [reviews, setReviews] = useState<ReviewRecord[]>([]);
 
   const loadData = useCallback(async (isRefresh = false) => {
-    if (!isAdmin) return;
+    if (!canAccessOwner) return;
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
     setError(null);
@@ -157,7 +166,7 @@ export function OwnerPortal() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [isAdmin]);
+  }, [canAccessOwner]);
 
   useEffect(() => {
     void loadData(false);
@@ -251,9 +260,7 @@ export function OwnerPortal() {
     { id: 'reports', label: 'Business Reports', group: 'Finance', icon: FileText },
   ];
 
-  const authorizedWorkspaces: Exclude<PortalWorkspaceId, 'onboarding'>[] = isAdmin
-    ? ['owner', 'operations', 'admin', 'developer', 'customer', 'driver']
-    : [];
+  const authorizedWorkspaces: Exclude<PortalWorkspaceId, 'onboarding'>[] = allowedWorkspaces;
 
   const dateRangeControl = (
     <div className="flex items-center gap-1 p-1 bg-[#F5F7FA] border border-slate-200 rounded-lg">
@@ -281,10 +288,12 @@ export function OwnerPortal() {
 
   return (
     <PermissionGuard
-      allowed={isAdmin}
+      allowed={canAccessOwner}
       workspaceName="Owner"
       onReturn={() =>
-        setActivePortal(userProfile?.role === 'super_admin' ? 'admin' : (userProfile?.role ?? 'customer'))
+        setActivePortal(
+          allowedWorkspaces[0] ?? (userProfile?.role === 'driver' ? 'driver' : 'customer'),
+        )
       }
     >
       <WorkspaceShell
@@ -296,7 +305,7 @@ export function OwnerPortal() {
         pageTitle={SECTION_TITLES[section]}
         breadcrumbs={['DriveMithra', 'Owner', SECTION_TITLES[section]]}
         userEmail={firebaseUser?.email}
-        userRoleLabel="Business Owner"
+        userRoleLabel={roleLabel}
         authorizedWorkspaces={authorizedWorkspaces}
         onSwitchWorkspace={(target) => setActivePortal(target)}
         onSignOut={() => void signOut()}
@@ -380,10 +389,23 @@ export function OwnerPortal() {
 
               {section === 'revenue' && (
                 <div className="space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#68778A] bg-white border border-slate-200 rounded-lg px-4 py-2.5">
+                    <span>
+                      Period window:{' '}
+                      <strong className="text-[#14243A] uppercase">{dateRange}</strong> ·
+                      Excludes cancelled and rejected bookings from GBV.
+                    </span>
+                    <span className="tabular-nums font-semibold text-[#12A89D]">
+                      Effective take rate:{' '}
+                      {report.capturedRevenueInr > 0
+                        ? `${Math.round((report.platformCommissionInr / report.capturedRevenueInr) * 1000) / 10}%`
+                        : '—'}
+                    </span>
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                     <KpiCard label="Gross Booking Value" value={formatInr(report.grossBookingValueInr)} subtext="Excludes cancelled/rejected" />
                     <KpiCard label="Captured Payments" value={formatInr(report.capturedRevenueInr)} subtext="Settled via Razorpay" tone="teal" />
-                    <KpiCard label="Platform Commission" value={formatInr(report.platformCommissionInr)} subtext="Platform gross share" tone="success" />
+                    <KpiCard label="Platform Commission" value={formatInr(report.platformCommissionInr)} subtext="Gross share before costs" tone="success" />
                     <KpiCard label="Driver Net Earnings" value={formatInr(report.driverNetEarningsInr)} subtext="Payable chauffeur pool" />
                   </div>
                   <Card className="space-y-4">

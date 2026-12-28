@@ -40,6 +40,7 @@ import type {
   UserProfile,
 } from '../types/domain';
 import { formatInr } from '../utils/validation';
+import { extractTimestampMs } from '../services/trackingMetrics';
 import { LiveTripMap } from '../components/maps/LiveTripMap';
 import {
   Button,
@@ -98,7 +99,20 @@ function bookingTone(status: BookingRecord['bookingStatus']): 'success' | 'warni
 }
 
 export function OperationsPortal() {
-  const { firebaseUser, userProfile, isAdmin, setActivePortal, signOut } = useAuth();
+  const {
+    firebaseUser,
+    userProfile,
+    allowedWorkspaces,
+    hasWorkspaceAccess,
+    hasPermission,
+    roleLabel,
+    setActivePortal,
+    signOut,
+  } = useAuth();
+  const canAccessOperations = hasWorkspaceAccess('operations');
+  const canDispatch = hasPermission('ops_dispatch');
+  const canSupport = hasPermission('ops_support');
+  const canSafety = hasPermission('ops_safety');
   const [section, setSection] = useState<OpsSection>('overview');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -142,7 +156,7 @@ export function OperationsPortal() {
   const [queueFilter, setQueueFilter] = useState<'all' | 'unassigned' | 'in_progress' | 'completed' | 'cancelled'>('all');
 
   const loadData = useCallback(async (isRefresh = false) => {
-    if (!isAdmin) return;
+    if (!canAccessOperations) return;
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
     setError(null);
@@ -170,7 +184,7 @@ export function OperationsPortal() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [isAdmin]);
+  }, [canAccessOperations]);
 
   useEffect(() => {
     void loadData(false);
@@ -273,6 +287,10 @@ export function OperationsPortal() {
   }, [drivers, driverFilter, q]);
 
   const handleManualAssign = async () => {
+    if (!canDispatch) {
+      setError('Your staff role does not have driver dispatch permission.');
+      return;
+    }
     if (!assignTarget || !assignDriverId) return;
     const targetDriver = drivers.find((d) => d.driverId === assignDriverId);
     if (!targetDriver) return;
@@ -293,6 +311,10 @@ export function OperationsPortal() {
   };
 
   const handleSaveTicket = async () => {
+    if (!canSupport) {
+      setError('Your staff role does not have support escalation permission.');
+      return;
+    }
     if (!ticketTarget) return;
     setSavingTicket(true);
     setError(null);
@@ -310,6 +332,10 @@ export function OperationsPortal() {
   };
 
   const handleSaveIncident = async () => {
+    if (!canSafety) {
+      setError('Your staff role does not have safety incident response permission.');
+      return;
+    }
     if (!incidentTarget) return;
     setSavingIncident(true);
     setError(null);
@@ -338,16 +364,16 @@ export function OperationsPortal() {
     { id: 'safety', label: 'Safety Incidents', group: 'Exceptions', icon: ShieldAlert, badge: openIncidents.length },
   ];
 
-  const authorizedWorkspaces: Exclude<PortalWorkspaceId, 'onboarding'>[] = isAdmin
-    ? ['operations', 'owner', 'admin', 'developer', 'customer', 'driver']
-    : [];
+  const authorizedWorkspaces: Exclude<PortalWorkspaceId, 'onboarding'>[] = allowedWorkspaces;
 
   return (
     <PermissionGuard
-      allowed={isAdmin}
+      allowed={canAccessOperations}
       workspaceName="Operations"
       onReturn={() =>
-        setActivePortal(userProfile?.role === 'super_admin' ? 'admin' : (userProfile?.role ?? 'customer'))
+        setActivePortal(
+          allowedWorkspaces[0] ?? (userProfile?.role === 'driver' ? 'driver' : 'customer'),
+        )
       }
     >
       <WorkspaceShell
@@ -362,7 +388,7 @@ export function OperationsPortal() {
         pageTitle={SECTION_TITLES[section]}
         breadcrumbs={['DriveMithra', 'Operations', SECTION_TITLES[section]]}
         userEmail={firebaseUser?.email}
-        userRoleLabel="Operations Desk"
+        userRoleLabel={roleLabel}
         authorizedWorkspaces={authorizedWorkspaces}
         onSwitchWorkspace={(target) => setActivePortal(target)}
         onSignOut={() => void signOut()}
@@ -487,16 +513,18 @@ export function OperationsPortal() {
                                 >
                                   Inspect
                                 </Button>
-                                <Button
-                                  size="sm"
-                                  variant="accent"
-                                  onClick={() => {
-                                    setAssignTarget(b);
-                                    setAssignDriverId(b.assignedDriverId ?? verifiedDrivers[0]?.driverId ?? '');
-                                  }}
-                                >
-                                  Assign
-                                </Button>
+                                {canDispatch ? (
+                                  <Button
+                                    size="sm"
+                                    variant="accent"
+                                    onClick={() => {
+                                      setAssignTarget(b);
+                                      setAssignDriverId(b.assignedDriverId ?? verifiedDrivers[0]?.driverId ?? '');
+                                    }}
+                                  >
+                                    Assign
+                                  </Button>
+                                ) : null}
                               </div>
                             ),
                           },
@@ -542,17 +570,21 @@ export function OperationsPortal() {
                                   {inc.description}
                                 </p>
                               </div>
-                              <Button
-                                size="sm"
-                                variant="danger"
-                                onClick={() => {
-                                  setIncidentTarget(inc);
-                                  setIncidentStatus(inc.status === 'open' ? 'acknowledged' : 'resolved');
-                                  setIncidentNote(inc.adminNotes ?? '');
-                                }}
-                              >
-                                Handle
-                              </Button>
+                              {canSafety ? (
+                                <Button
+                                  size="sm"
+                                  variant="danger"
+                                  onClick={() => {
+                                    setIncidentTarget(inc);
+                                    setIncidentStatus(inc.status === 'open' ? 'acknowledged' : 'resolved');
+                                    setIncidentNote(inc.adminNotes ?? '');
+                                  }}
+                                >
+                                  Handle
+                                </Button>
+                              ) : (
+                                <StatusLabel tone="neutral" label="View only" />
+                              )}
                             </div>
                           ))}
                           {openTickets.slice(0, 3).map((t) => (
@@ -569,17 +601,21 @@ export function OperationsPortal() {
                                 </p>
                                 <p className="text-xs text-[#68778A] truncate">{t.userName}</p>
                               </div>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => {
-                                  setTicketTarget(t);
-                                  setTicketStatus('resolved');
-                                  setTicketNote(t.adminResolution ?? '');
-                                }}
-                              >
-                                Review
-                              </Button>
+                              {canSupport ? (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => {
+                                    setTicketTarget(t);
+                                    setTicketStatus('resolved');
+                                    setTicketNote(t.adminResolution ?? '');
+                                  }}
+                                >
+                                  Review
+                                </Button>
+                              ) : (
+                                <StatusLabel tone="neutral" label="View only" />
+                              )}
                             </div>
                           ))}
                         </div>
@@ -657,9 +693,11 @@ export function OperationsPortal() {
                           <div className="flex items-center gap-3">
                             <TelemetryFreshnessLabel
                               lastUpdatedMs={
-                                liveDriverLoc?.sharingEnabled
-                                  ? nowMs - 5_000
-                                  : selectedLiveBooking.lastLocationSyncAtMs
+                                liveDriverLoc?.sharingEnabled === false
+                                  ? null
+                                  : (extractTimestampMs(liveDriverLoc?.updatedAt) ??
+                                      selectedLiveBooking.lastLocationSyncAtMs ??
+                                      null)
                               }
                               nowMs={nowMs}
                             />
@@ -670,18 +708,20 @@ export function OperationsPortal() {
                             >
                               Inspect Details
                             </Button>
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => {
-                                setAssignTarget(selectedLiveBooking);
-                                setAssignDriverId(
-                                  selectedLiveBooking.assignedDriverId ?? verifiedDrivers[0]?.driverId ?? '',
-                                );
-                              }}
-                            >
-                              Reassign Driver
-                            </Button>
+                            {canDispatch ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => {
+                                  setAssignTarget(selectedLiveBooking);
+                                  setAssignDriverId(
+                                    selectedLiveBooking.assignedDriverId ?? verifiedDrivers[0]?.driverId ?? '',
+                                  );
+                                }}
+                              >
+                                Reassign Driver
+                              </Button>
+                            ) : null}
                           </div>
                         </div>
 
@@ -891,7 +931,7 @@ export function OperationsPortal() {
                             >
                               Inspect
                             </Button>
-                            {ACTIVE_BOOKING_STATES.has(b.bookingStatus) ? (
+                            {canDispatch && ACTIVE_BOOKING_STATES.has(b.bookingStatus) ? (
                               <Button
                                 size="sm"
                                 variant={b.assignedDriverId ? 'secondary' : 'accent'}
@@ -1093,19 +1133,22 @@ export function OperationsPortal() {
                         key: 'act',
                         header: 'Action',
                         align: 'right',
-                        render: (t) => (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => {
-                              setTicketTarget(t);
-                              setTicketStatus(t.status === 'resolved' ? 'resolved' : 'in_review');
-                              setTicketNote(t.adminResolution ?? '');
-                            }}
-                          >
-                            Update
-                          </Button>
-                        ),
+                        render: (t) =>
+                          canSupport ? (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => {
+                                setTicketTarget(t);
+                                setTicketStatus(t.status === 'resolved' ? 'resolved' : 'in_review');
+                                setTicketNote(t.adminResolution ?? '');
+                              }}
+                            >
+                              Update
+                            </Button>
+                          ) : (
+                            <StatusLabel tone="neutral" label="Read only" />
+                          ),
                       },
                     ]}
                   />
@@ -1163,19 +1206,22 @@ export function OperationsPortal() {
                         key: 'action',
                         header: 'Response',
                         align: 'right',
-                        render: (i) => (
-                          <Button
-                            size="sm"
-                            variant={i.status === 'resolved' ? 'secondary' : 'danger'}
-                            onClick={() => {
-                              setIncidentTarget(i);
-                              setIncidentStatus(i.status === 'open' ? 'acknowledged' : 'resolved');
-                              setIncidentNote(i.adminNotes ?? '');
-                            }}
-                          >
-                            {i.status === 'resolved' ? 'Notes' : 'Respond'}
-                          </Button>
-                        ),
+                        render: (i) =>
+                          canSafety ? (
+                            <Button
+                              size="sm"
+                              variant={i.status === 'resolved' ? 'secondary' : 'danger'}
+                              onClick={() => {
+                                setIncidentTarget(i);
+                                setIncidentStatus(i.status === 'open' ? 'acknowledged' : 'resolved');
+                                setIncidentNote(i.adminNotes ?? '');
+                              }}
+                            >
+                              {i.status === 'resolved' ? 'Notes' : 'Respond'}
+                            </Button>
+                          ) : (
+                            <StatusLabel tone="neutral" label="Read only" />
+                          ),
                       },
                     ]}
                   />
@@ -1344,11 +1390,15 @@ export function OperationsPortal() {
           refunds={refunds}
           tickets={tickets}
           incidents={incidents}
-          onAssignDriver={(b) => {
-            setInspectBooking(null);
-            setAssignTarget(b);
-            setAssignDriverId(b.assignedDriverId ?? verifiedDrivers[0]?.driverId ?? '');
-          }}
+          onAssignDriver={
+            canDispatch
+              ? (b) => {
+                  setInspectBooking(null);
+                  setAssignTarget(b);
+                  setAssignDriverId(b.assignedDriverId ?? verifiedDrivers[0]?.driverId ?? '');
+                }
+              : undefined
+          }
         />
       </WorkspaceShell>
     </PermissionGuard>

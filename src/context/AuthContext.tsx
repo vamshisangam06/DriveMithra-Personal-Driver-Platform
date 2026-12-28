@@ -18,14 +18,24 @@ import {
 } from 'firebase/auth';
 import { auth, googleProvider } from '../firebase/config';
 import {
-  checkAdminDoc,
+  fetchAdminAccessDoc,
   fetchUserProfile,
   registerCustomerAccount,
   registerDriverAccount,
 } from '../services/firestore';
-import type { PortalWorkspaceId, UserProfile } from '../types/domain';
+import type {
+  PortalWorkspaceId,
+  StaffAccessRecord,
+  StaffPermission,
+  UserProfile,
+} from '../types/domain';
+import { isPrivilegedWorkspace, resolveAccessRights } from '../utils/rbac';
 
-const BOOTSTRAP_ADMIN_EMAIL = 'tharurs990@gmail.com';
+const BOOTSTRAP_ADMIN_EMAIL = (
+  import.meta.env.VITE_BOOTSTRAP_ADMIN_EMAIL || 'tharurs990@gmail.com'
+)
+  .trim()
+  .toLowerCase();
 const EMAIL_LINK_STORAGE_KEY = 'drivemithra_pending_email_signin';
 
 interface AuthContextValue {
@@ -33,6 +43,13 @@ interface AuthContextValue {
   firebaseUser: FirebaseUser | null;
   userProfile: UserProfile | null;
   isAdmin: boolean;
+  isSuperAdmin: boolean;
+  staffAccess: StaffAccessRecord | null;
+  allowedWorkspaces: Exclude<PortalWorkspaceId, 'onboarding'>[];
+  staffPermissions: StaffPermission[];
+  roleLabel: string;
+  hasWorkspaceAccess: (workspace: Exclude<PortalWorkspaceId, 'onboarding'>) => boolean;
+  hasPermission: (permission: StaffPermission) => boolean;
   needsEmailVerification: boolean;
   activePortal: PortalWorkspaceId | null;
   setActivePortal: (portal: PortalWorkspaceId | null) => void;
@@ -128,6 +145,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [staffAccess, setStaffAccess] = useState<StaffAccessRecord | null>(null);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [allowedWorkspaces, setAllowedWorkspaces] = useState<
+    Exclude<PortalWorkspaceId, 'onboarding'>[]
+  >([]);
+  const [staffPermissions, setStaffPermissions] = useState<StaffPermission[]>([]);
+  const [roleLabel, setRoleLabel] = useState('User');
   const [isAdmin, setIsAdmin] = useState(false);
   const [activePortal, setActivePortal] = useState<PortalWorkspaceId | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -140,6 +164,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loadIdentity = useCallback(async (user: FirebaseUser | null) => {
     if (!user) {
       setUserProfile(null);
+      setStaffAccess(null);
+      setIsSuperAdmin(false);
+      setAllowedWorkspaces([]);
+      setStaffPermissions([]);
+      setRoleLabel('User');
       setIsAdmin(false);
       setActivePortal(null);
       return;
@@ -148,33 +177,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const verifiedIdentity = Boolean(user.emailVerified || user.phoneNumber);
     if (!verifiedIdentity) {
       setUserProfile(null);
+      setStaffAccess(null);
+      setIsSuperAdmin(false);
+      setAllowedWorkspaces([]);
+      setStaffPermissions([]);
+      setRoleLabel('Unverified');
       setIsAdmin(false);
       setActivePortal('onboarding');
       return;
     }
 
-    const [profile, hasAdminDoc] = await Promise.all([
+    const [profile, adminDoc] = await Promise.all([
       fetchUserProfile(user.uid),
-      checkAdminDoc(user.uid),
+      fetchAdminAccessDoc(user.uid),
     ]);
 
-    const bootstrapMatch =
+    const superAdminMatch =
       user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && Boolean(user.emailVerified);
-    const adminAuthorized =
-      hasAdminDoc ||
-      bootstrapMatch ||
-      profile?.role === 'admin' ||
-      profile?.role === 'super_admin';
+
+    // Derive privileges ONLY from verified Super Admin email or active /admins/{uid} doc.
+    // Never trust user-editable profile.role for privileged workspace access.
+    const access = resolveAccessRights({
+      isSuperAdmin: superAdminMatch,
+      staffAccess: adminDoc,
+      registeredRole: profile?.role ?? null,
+    });
 
     setUserProfile(profile);
-    setIsAdmin(adminAuthorized);
+    setStaffAccess(adminDoc);
+    setIsSuperAdmin(superAdminMatch);
+    setAllowedWorkspaces(access.allowedWorkspaces);
+    setStaffPermissions(access.permissions);
+    setRoleLabel(access.roleLabel);
+    setIsAdmin(access.hasPrivilegedAccess);
 
-    if (profile) {
-      setActivePortal(
-        profile.role === 'super_admin' || profile.role === 'admin' ? 'admin' : profile.role,
-      );
-    } else if (adminAuthorized) {
-      setActivePortal('onboarding');
+    if (superAdminMatch) {
+      setActivePortal('admin');
+    } else if (access.hasPrivilegedAccess) {
+      const firstPriv = access.allowedWorkspaces.find((ws) => isPrivilegedWorkspace(ws));
+      setActivePortal(firstPriv ?? 'onboarding');
+    } else if (profile && (profile.role === 'customer' || profile.role === 'driver')) {
+      setActivePortal(profile.role);
     } else {
       setActivePortal('onboarding');
     }
@@ -478,6 +521,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     firebaseUser && !firebaseUser.emailVerified && !firebaseUser.phoneNumber,
   );
 
+  const hasWorkspaceAccess = useCallback(
+    (workspace: Exclude<PortalWorkspaceId, 'onboarding'>) =>
+      isSuperAdmin || allowedWorkspaces.includes(workspace),
+    [isSuperAdmin, allowedWorkspaces],
+  );
+
+  const hasPermission = useCallback(
+    (permission: StaffPermission) =>
+      isSuperAdmin || staffPermissions.includes(permission),
+    [isSuperAdmin, staffPermissions],
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -485,6 +540,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         firebaseUser,
         userProfile,
         isAdmin,
+        isSuperAdmin,
+        staffAccess,
+        allowedWorkspaces,
+        staffPermissions,
+        roleLabel,
+        hasWorkspaceAccess,
+        hasPermission,
         needsEmailVerification,
         activePortal,
         setActivePortal,
