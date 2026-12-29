@@ -36,23 +36,15 @@ service cloud.firestore {
     function hasActiveStaffRecord() {
       return isSignedIn()
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-        && (
-          !('active' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) ||
-          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
-        );
+        && 'active' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
     }
 
     function hasPermission(perm) {
       return isSuperAdmin() || (
-        hasActiveStaffRecord() && (
-          (
-            'permissions' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data &&
-            perm in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions
-          ) || (
-            !('permissions' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) &&
-            get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['admin', 'super_admin']
-          )
-        )
+        hasActiveStaffRecord()
+        && 'permissions' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data
+        && perm in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions
       );
     }
 

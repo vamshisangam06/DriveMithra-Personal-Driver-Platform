@@ -459,7 +459,11 @@ export function CustomerDashboard() {
         const match = BOOKING_TYPES.find((bt) => bt.value === draft.bookingType);
         if (match) {
           setBookingType(match.value);
-          setDurationHours(match.defaultHours);
+          setDurationHours(
+            typeof draft.durationHours === 'number' && draft.durationHours >= 1 && draft.durationHours <= 24
+              ? Math.round(draft.durationHours)
+              : match.defaultHours,
+          );
         }
       }
       setTab('home');

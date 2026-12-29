@@ -25,7 +25,45 @@ import {
   LuxuryLandingHero,
   type PendingBookingDraft,
 } from '../components/portal/LuxuryLandingPage';
+import { LegalAndContactPage, type PublicSubPage } from './LegalAndContactPages';
 import type { BookingCategory } from '../types/domain';
+
+function resolvePublicSubPage(pathname: string): PublicSubPage | null {
+  const clean = pathname.replace(/\/+$/, '').toLowerCase();
+  if (clean === '/contact') return 'contact';
+  if (clean === '/privacy') return 'privacy';
+  if (clean === '/terms') return 'terms';
+  if (clean === '/cancellation') return 'cancellation';
+  return null;
+}
+
+const ROUTE_SEO: Record<PublicSubPage | 'home', { title: string; description: string }> = {
+  home: {
+    title: 'DriveMithra — Personal Driver Booking Platform',
+    description:
+      'Your Car. Your Driver. Your Mithra. Book verified background-checked personal drivers for your own car across Hyderabad, Telangana with DriveMithra.',
+  },
+  contact: {
+    title: 'Contact DriveMithra — Hyderabad Personal Driver Support',
+    description:
+      'Contact DriveMithra for Hyderabad personal driver bookings, corporate travel enquiries, chauffeur partner onboarding, and support desk hours.',
+  },
+  privacy: {
+    title: 'Privacy Policy — DriveMithra',
+    description:
+      'Learn how DriveMithra collects, protects, uses, and retains personal, location, vehicle, and KYC verification data.',
+  },
+  terms: {
+    title: 'Terms & Conditions — DriveMithra',
+    description:
+      'Read DriveMithra terms covering customer vehicle responsibility, driver partner obligations, OTP handover, pricing, and Hyderabad jurisdiction.',
+  },
+  cancellation: {
+    title: 'Cancellation & Refund Policy — DriveMithra',
+    description:
+      'Transparent stage-based cancellation charges and Razorpay refund timelines for DriveMithra personal driver bookings in Hyderabad.',
+  },
+};
 
 const HYDERABAD_ZONES = [
   'Banjara Hills',
@@ -82,7 +120,43 @@ export function WelcomeAuthPage() {
   const [localError, setLocalError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [selectedServiceType, setSelectedServiceType] = useState<BookingCategory>('one_way');
+  const [selectedZone, setSelectedZone] = useState<string>('Banjara Hills');
+  const [prefillPickup, setPrefillPickup] = useState<string | undefined>(undefined);
+  const [prefillZone, setPrefillZone] = useState<string | null>(null);
+  const [prefillTime, setPrefillTime] = useState<string | undefined>(undefined);
+  const [prefillDurationHours, setPrefillDurationHours] = useState<number | undefined>(undefined);
   const [savedDraftSummary, setSavedDraftSummary] = useState<string | null>(null);
+  const [publicPage, setPublicPage] = useState<PublicSubPage | null>(() =>
+    typeof window === 'undefined' ? null : resolvePublicSubPage(window.location.pathname),
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      setPublicPage(resolvePublicSubPage(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    const meta = ROUTE_SEO[publicPage ?? 'home'];
+    document.title = meta.title;
+    const descTag = document.querySelector('meta[name="description"]');
+    if (descTag) {
+      descTag.setAttribute('content', meta.description);
+    }
+  }, [publicPage]);
+
+  const navigatePublicPage = (nextPage: PublicSubPage | null) => {
+    setPublicPage(nextPage);
+    if (typeof window !== 'undefined') {
+      const targetPath = nextPage ? `/${nextPage}` : '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   // Email & Password state
   const [emailFullName, setEmailFullName] = useState('');
@@ -362,6 +436,46 @@ export function WelcomeAuthPage() {
     document.getElementById('plan-journey')?.scrollIntoView({ behavior: 'smooth' });
   };
 
+  const handleBookZone = (zoneName: string) => {
+    setSelectedZone(zoneName);
+    setPrefillPickup(`${zoneName}, Hyderabad`);
+    setPrefillZone(zoneName);
+    document.getElementById('plan-journey')?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handleApplyEstimate = (payload: {
+    bookingType: BookingCategory;
+    durationHours: number;
+    pickupTime: string;
+    zone: string;
+  }) => {
+    setSelectedServiceType(payload.bookingType);
+    setSelectedZone(payload.zone);
+    setPrefillPickup(`${payload.zone}, Hyderabad`);
+    setPrefillZone(payload.zone);
+    setPrefillTime(payload.pickupTime);
+    setPrefillDurationHours(payload.durationHours);
+    document.getElementById('plan-journey')?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  if (publicPage) {
+    return (
+      <LegalAndContactPage
+        page={publicPage}
+        onNavigateHome={() => navigatePublicPage(null)}
+        onNavigatePage={(p) => navigatePublicPage(p)}
+        onNavigateAuth={(intent, role = 'customer') => {
+          navigatePublicPage(null);
+          setSelectedRole(role);
+          setAuthIntent(intent);
+          window.setTimeout(() => {
+            document.getElementById('auth-panel')?.scrollIntoView({ behavior: 'smooth' });
+          }, 80);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#F6F2E9] flex flex-col text-[#172B43]">
       {/* Invisible reCAPTCHA mount for Firebase Phone OTP */}
@@ -376,6 +490,7 @@ export function WelcomeAuthPage() {
         }}
         onBecomeDriver={() => scrollToAuth('driver', 'signup')}
         onSignOut={() => void signOut()}
+        onNavigatePage={(p) => navigatePublicPage(p)}
       />
 
       <main className="flex-1 w-full">
@@ -390,6 +505,10 @@ export function WelcomeAuthPage() {
           onSubmitBookingDraft={handleSubmitBookingDraft}
           selectedServiceType={selectedServiceType}
           onServiceTypeChange={setSelectedServiceType}
+          prefillPickup={prefillPickup}
+          prefillZone={prefillZone}
+          prefillTime={prefillTime}
+          prefillDurationHours={prefillDurationHours}
         />
 
         {/* Member & Driver Access Portal (Preserves full Firebase Auth & Onboarding) */}
@@ -1353,7 +1472,7 @@ export function WelcomeAuthPage() {
           </div>
         </section>
 
-        {/* Sections 4–12: Introduction, Services, How It Works, Why DriveMithra, Recruitment, About, FAQs, CTA, Footer */}
+        {/* Sections 4–12: Introduction, Services, Zones, Fare Estimator, How It Works, Why DriveMithra, Recruitment, About, FAQs, CTA, Footer */}
         <LuxuryLandingEditorial
           onBookDriver={() => {
             document.getElementById('plan-journey')?.scrollIntoView({ behavior: 'smooth' });
@@ -1362,6 +1481,11 @@ export function WelcomeAuthPage() {
           onDriverSignIn={() => scrollToAuth('driver', 'signin')}
           onCustomerSignIn={() => scrollToAuth('customer', 'signin')}
           onSelectService={handleSelectServiceCard}
+          onNavigatePage={(p) => navigatePublicPage(p)}
+          selectedZone={selectedZone}
+          onSelectZone={setSelectedZone}
+          onBookZone={handleBookZone}
+          onApplyEstimate={handleApplyEstimate}
         />
       </main>
     </div>

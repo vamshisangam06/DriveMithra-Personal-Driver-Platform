@@ -159,32 +159,20 @@ export function resolveAccessRights(input: {
   const workspaces = new Set<Exclude<PortalWorkspaceId, 'onboarding'>>();
   const perms = new Set<StaffPermission>();
 
-  if (staffAccess && staffAccess.active !== false) {
-    if (Array.isArray(staffAccess.allowedWorkspaces) && staffAccess.allowedWorkspaces.length > 0) {
+  if (staffAccess && staffAccess.active === true) {
+    if (Array.isArray(staffAccess.allowedWorkspaces)) {
       for (const ws of staffAccess.allowedWorkspaces) {
         if (isPrivilegedWorkspace(ws)) {
           workspaces.add(ws);
         }
       }
-    } else if (staffAccess.role === 'admin' || staffAccess.role === 'super_admin') {
-      // Legacy migration fallback for pre-RBAC /admins/{uid} records without allowedWorkspaces
-      for (const ws of PRIVILEGED_WORKSPACES) {
-        workspaces.add(ws);
-      }
     }
 
-    if (Array.isArray(staffAccess.permissions) && staffAccess.permissions.length > 0) {
+    if (Array.isArray(staffAccess.permissions)) {
       for (const perm of staffAccess.permissions) {
         if (ALL_STAFF_PERMISSIONS.includes(perm)) {
           perms.add(perm);
         }
-      }
-    } else if (
-      !Array.isArray(staffAccess.permissions) &&
-      (staffAccess.role === 'admin' || staffAccess.role === 'super_admin')
-    ) {
-      for (const perm of ALL_STAFF_PERMISSIONS) {
-        perms.add(perm);
       }
     }
   }

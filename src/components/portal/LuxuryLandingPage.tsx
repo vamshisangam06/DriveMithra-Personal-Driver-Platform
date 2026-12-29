@@ -6,7 +6,6 @@ import {
   ChevronDown,
   Clock,
   Mail,
-  MapPin,
   Menu,
   PhoneCall,
   X,
@@ -14,6 +13,12 @@ import {
 import type { BookingCategory } from '../../types/domain';
 import { PWAInstallButton } from '../pwa/PWAControls';
 import { Modal } from '../ui/Primitives';
+import type { PublicSubPage } from '../../pages/LegalAndContactPages';
+import {
+  LuxuryFareEstimator,
+  LuxuryHyderabadZoneExplorer,
+  LuxuryLocationAutocomplete,
+} from './LuxuryMobilityTools';
 
 import heroChauffeurSedan from '../../assets/images/hero_chauffeur_sedan_1798476569923.jpg';
 import servicePersonalDriver from '../../assets/images/service_personal_driver_1798476570513.jpg';
@@ -30,7 +35,21 @@ export interface PendingBookingDraft {
   bookingDate: string;
   pickupTime: string;
   bookingType: BookingCategory;
+  durationHours?: number;
+  pickupZone?: string;
 }
+
+const UNSUPPORTED_CITIES = [
+  'bengaluru',
+  'bangalore',
+  'mumbai',
+  'delhi',
+  'chennai',
+  'pune',
+  'kolkata',
+  'vijayawada',
+  'visakhapatnam',
+];
 
 const SERVICE_OPTIONS: { value: BookingCategory; label: string }[] = [
   { value: 'one_way', label: 'Personal Driver (One-Way)' },
@@ -216,11 +235,13 @@ function LuxuryImage({
   alt,
   className,
   fallbackTitle,
+  priority = false,
 }: {
   src: string;
   alt: string;
   className: string;
   fallbackTitle: string;
+  priority?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
   if (failed) {
@@ -235,6 +256,9 @@ function LuxuryImage({
     <img
       src={src}
       alt={alt}
+      loading={priority ? 'eager' : 'lazy'}
+      decoding={priority ? 'sync' : 'async'}
+      fetchPriority={priority ? 'high' : 'auto'}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}
@@ -248,6 +272,7 @@ interface LuxuryLandingHeaderProps {
   onBookDriver: () => void;
   onBecomeDriver: () => void;
   onSignOut: () => void;
+  onNavigatePage?: (page: PublicSubPage) => void;
 }
 
 export function LuxuryLandingHeader({
@@ -256,6 +281,7 @@ export function LuxuryLandingHeader({
   onBookDriver,
   onBecomeDriver,
   onSignOut,
+  onNavigatePage,
 }: LuxuryLandingHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -269,10 +295,11 @@ export function LuxuryLandingHeader({
 
   const navLinks = [
     { label: 'Home', href: '#top' },
-    { label: 'Our Services', href: '#services' },
+    { label: 'Services', href: '#services' },
+    { label: 'Areas', href: '#service-areas' },
+    { label: 'Pricing', href: '#fare-estimator' },
     { label: 'How It Works', href: '#how-it-works' },
     { label: 'About Us', href: '#about' },
-    { label: 'Contact', href: '#contact' },
   ];
 
   return (
@@ -313,6 +340,22 @@ export function LuxuryLandingHeader({
           >
             Become a Driver
           </button>
+          {onNavigatePage ? (
+            <button
+              type="button"
+              onClick={() => onNavigatePage('contact')}
+              className="hover:text-[#C5A46D] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Contact
+            </button>
+          ) : (
+            <a
+              href="#contact"
+              className="hover:text-[#C5A46D] transition-colors whitespace-nowrap shrink-0"
+            >
+              Contact
+            </a>
+          )}
         </nav>
 
         <div
@@ -430,6 +473,10 @@ interface LuxuryLandingHeroProps {
   onSubmitBookingDraft: (draft: PendingBookingDraft) => void;
   selectedServiceType: BookingCategory;
   onServiceTypeChange: (service: BookingCategory) => void;
+  prefillPickup?: string;
+  prefillZone?: string | null;
+  prefillTime?: string;
+  prefillDurationHours?: number;
 }
 
 export function LuxuryLandingHero({
@@ -438,22 +485,55 @@ export function LuxuryLandingHero({
   onSubmitBookingDraft,
   selectedServiceType,
   onServiceTypeChange,
+  prefillPickup,
+  prefillZone,
+  prefillTime,
+  prefillDurationHours,
 }: LuxuryLandingHeroProps) {
-  const [pickup, setPickup] = useState('');
+  const [pickup, setPickup] = useState(prefillPickup || '');
+  const [pickupZone, setPickupZone] = useState<string | null>(prefillZone || null);
   const [drop, setDrop] = useState('');
+  const [dropZone, setDropZone] = useState<string | null>(null);
   const [journeyDate, setJourneyDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [pickupTime, setPickupTime] = useState('10:00');
+  const [pickupTime, setPickupTime] = useState(prefillTime || '10:00');
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (prefillPickup) {
+      setPickup(prefillPickup);
+      setPickupZone(prefillZone ?? null);
+      setFormError(null);
+    }
+  }, [prefillPickup, prefillZone]);
+
+  useEffect(() => {
+    if (prefillTime) {
+      setPickupTime(prefillTime);
+    }
+  }, [prefillTime]);
 
   const handleFindDriver = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanPickup = pickup.trim();
-    if (!cleanPickup) {
-      setFormError('Please enter your pickup location to continue.');
+    if (!cleanPickup || cleanPickup.length < 3) {
+      setFormError('Please select or enter a valid Hyderabad pickup location.');
+      return;
+    }
+    const lowerPickup = cleanPickup.toLowerCase();
+    const outsideCity = UNSUPPORTED_CITIES.find((c) => lowerPickup.includes(c));
+    if (outsideCity) {
+      setFormError(
+        `DriveMithra currently operates in Hyderabad & Secunderabad only. "${cleanPickup}" is outside active service zones.`,
+      );
       return;
     }
     if (!journeyDate) {
       setFormError('Please choose your journey date.');
+      return;
+    }
+    const todayStr = new Date().toISOString().slice(0, 10);
+    if (journeyDate < todayStr) {
+      setFormError('Please select today or a future journey date.');
       return;
     }
     if (!pickupTime) {
@@ -467,6 +547,8 @@ export function LuxuryLandingHero({
       bookingDate: journeyDate,
       pickupTime,
       bookingType: selectedServiceType,
+      ...(prefillDurationHours ? { durationHours: prefillDurationHours } : {}),
+      ...(pickupZone ? { pickupZone } : {}),
     };
     try {
       window.sessionStorage.setItem(PENDING_BOOKING_DRAFT_KEY, JSON.stringify(draft));
@@ -485,6 +567,7 @@ export function LuxuryLandingHero({
             src={heroChauffeurSedan}
             alt="Obsidian black luxury executive sedan parked beneath a marble portico at twilight"
             fallbackTitle="DriveMithra Executive Mobility"
+            priority
             className="w-full h-full object-cover object-right"
           />
           <div className="absolute inset-0 bg-gradient-to-r from-[#0C1726]/95 via-[#14243A]/78 to-[#14243A]/20" />
@@ -579,43 +662,34 @@ export function LuxuryLandingHero({
               className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 items-end"
             >
               <div className="lg:col-span-3">
-                <label
-                  htmlFor="lp-pickup"
-                  className="block text-xs font-semibold text-[#172B43] mb-1.5"
-                >
-                  Pickup Location
-                </label>
-                <div className="relative">
-                  <MapPin className="w-4 h-4 text-[#C5A46D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    id="lp-pickup"
-                    type="text"
-                    value={pickup}
-                    onChange={(e) => setPickup(e.target.value)}
-                    placeholder="e.g. Banjara Hills, Hyderabad"
-                    className="w-full h-11 pl-9 pr-3 rounded-md border border-slate-200 bg-[#F6F2E9]/40 text-sm text-[#172B43] placeholder:text-[#68778A]/80 focus:outline-none focus:ring-2 focus:ring-[#12A89D]"
-                  />
-                </div>
+                <LuxuryLocationAutocomplete
+                  id="lp-pickup"
+                  label="Pickup Location"
+                  value={pickup}
+                  matchedZone={pickupZone}
+                  onChange={(nextVal, zone) => {
+                    setPickup(nextVal);
+                    setPickupZone(zone ?? null);
+                    if (formError) setFormError(null);
+                  }}
+                  placeholder="e.g. Banjara Hills, Hyderabad"
+                  iconColorClass="text-[#C5A46D]"
+                />
               </div>
 
               <div className="lg:col-span-3">
-                <label
-                  htmlFor="lp-drop"
-                  className="block text-xs font-semibold text-[#172B43] mb-1.5"
-                >
-                  Drop Location
-                </label>
-                <div className="relative">
-                  <MapPin className="w-4 h-4 text-[#68778A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    id="lp-drop"
-                    type="text"
-                    value={drop}
-                    onChange={(e) => setDrop(e.target.value)}
-                    placeholder="Optional destination"
-                    className="w-full h-11 pl-9 pr-3 rounded-md border border-slate-200 bg-[#F6F2E9]/40 text-sm text-[#172B43] placeholder:text-[#68778A]/80 focus:outline-none focus:ring-2 focus:ring-[#12A89D]"
-                  />
-                </div>
+                <LuxuryLocationAutocomplete
+                  id="lp-drop"
+                  label="Drop Location"
+                  value={drop}
+                  matchedZone={dropZone}
+                  onChange={(nextVal, zone) => {
+                    setDrop(nextVal);
+                    setDropZone(zone ?? null);
+                  }}
+                  placeholder="Optional destination"
+                  iconColorClass="text-[#68778A]"
+                />
               </div>
 
               <div className="lg:col-span-2">
@@ -708,6 +782,16 @@ interface LuxuryLandingEditorialProps {
   onDriverSignIn: () => void;
   onCustomerSignIn: () => void;
   onSelectService: (bookingType: BookingCategory) => void;
+  onNavigatePage?: (page: PublicSubPage) => void;
+  selectedZone?: string;
+  onSelectZone?: (zoneName: string) => void;
+  onBookZone?: (zoneName: string) => void;
+  onApplyEstimate?: (payload: {
+    bookingType: BookingCategory;
+    durationHours: number;
+    pickupTime: string;
+    zone: string;
+  }) => void;
 }
 
 export function LuxuryLandingEditorial({
@@ -716,8 +800,16 @@ export function LuxuryLandingEditorial({
   onDriverSignIn,
   onCustomerSignIn,
   onSelectService,
+  onNavigatePage,
+  selectedZone = 'Banjara Hills',
+  onSelectZone,
+  onBookZone,
+  onApplyEstimate,
 }: LuxuryLandingEditorialProps) {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [internalZone, setInternalZone] = useState(selectedZone);
+  const activeZone = onSelectZone ? selectedZone : internalZone;
+  const handleSelectZone = onSelectZone ?? setInternalZone;
   const [policyModal, setPolicyModal] = useState<PolicyKey>(null);
 
   return (
@@ -835,6 +927,23 @@ export function LuxuryLandingEditorial({
           </div>
         </div>
       </section>
+
+      {/* Integrated Hyderabad Service-Area Explorer */}
+      <LuxuryHyderabadZoneExplorer
+        selectedZone={activeZone}
+        onSelectZone={handleSelectZone}
+        onBookZone={(zone) => (onBookZone ? onBookZone(zone) : onBookDriver())}
+      />
+
+      {/* Integrated Interactive Fare Estimator (real pricing engine) */}
+      <LuxuryFareEstimator
+        selectedZone={activeZone}
+        onApplyEstimate={(payload) =>
+          onApplyEstimate
+            ? onApplyEstimate(payload)
+            : onSelectService(payload.bookingType)
+        }
+      />
 
       {/* Section 6: How It Works */}
       <section id="how-it-works" className="bg-[#F6F2E9] py-20 sm:py-28 px-5 sm:px-8 border-t border-[#14243A]/10">
@@ -1218,7 +1327,11 @@ export function LuxuryLandingEditorial({
             <p className="text-xs font-semibold tracking-wider text-[#C5A46D] uppercase">Support</p>
             <ul className="space-y-2.5">
               <li>
-                <button type="button" onClick={() => setPolicyModal('contact')} className="hover:text-white transition-colors cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => (onNavigatePage ? onNavigatePage('contact') : setPolicyModal('contact'))}
+                  className="hover:text-white transition-colors cursor-pointer"
+                >
                   Contact Us
                 </button>
               </li>
@@ -1239,17 +1352,29 @@ export function LuxuryLandingEditorial({
             <p className="text-xs font-semibold tracking-wider text-[#C5A46D] uppercase">Legal</p>
             <ul className="space-y-2.5">
               <li>
-                <button type="button" onClick={() => setPolicyModal('privacy')} className="hover:text-white transition-colors cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => (onNavigatePage ? onNavigatePage('privacy') : setPolicyModal('privacy'))}
+                  className="hover:text-white transition-colors cursor-pointer"
+                >
                   Privacy Policy
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => setPolicyModal('terms')} className="hover:text-white transition-colors cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => (onNavigatePage ? onNavigatePage('terms') : setPolicyModal('terms'))}
+                  className="hover:text-white transition-colors cursor-pointer"
+                >
                   Terms and Conditions
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => setPolicyModal('cancellation')} className="hover:text-white transition-colors cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => (onNavigatePage ? onNavigatePage('cancellation') : setPolicyModal('cancellation'))}
+                  className="hover:text-white transition-colors cursor-pointer"
+                >
                   Cancellation Policy
                 </button>
               </li>

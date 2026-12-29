@@ -761,16 +761,6 @@ apiRouter.post(
 
 type ApiPrivilegedWorkspace = 'operations' | 'owner' | 'admin' | 'developer';
 
-function parseEmailAllowlist(raw: string | undefined): Set<string> {
-  const out = new Set<string>();
-  if (!raw) return out;
-  for (const part of raw.split(',')) {
-    const email = part.trim().toLowerCase();
-    if (email) out.add(email);
-  }
-  return out;
-}
-
 function getBootstrapAdminEmail(): string {
   return (process.env.BOOTSTRAP_ADMIN_EMAIL || 'tharurs990@gmail.com')
     .trim()
@@ -790,19 +780,7 @@ function hasApiWorkspaceAccess(
   if (!req.authUser?.emailVerified) return false;
 
   const claimWorkspaces = req.authUser.claims?.workspaces;
-  if (Array.isArray(claimWorkspaces) && claimWorkspaces.includes(workspace)) {
-    return true;
-  }
-
-  const email = req.authUser.email?.toLowerCase() ?? '';
-  if (!email) return false;
-  const envMap: Record<ApiPrivilegedWorkspace, string | undefined> = {
-    operations: process.env.STAFF_OPERATIONS_EMAILS,
-    owner: process.env.STAFF_OWNER_EMAILS,
-    admin: process.env.STAFF_ADMIN_EMAILS,
-    developer: process.env.STAFF_DEVELOPER_EMAILS,
-  };
-  return parseEmailAllowlist(envMap[workspace]).has(email);
+  return Array.isArray(claimWorkspaces) && claimWorkspaces.includes(workspace);
 }
 
 function hasApiPermission(
@@ -810,12 +788,10 @@ function hasApiPermission(
   permission: string,
 ): boolean {
   if (isSuperAdminRequest(req)) return true;
-  const claimPerms = req.authUser?.claims?.permissions;
-  if (Array.isArray(claimPerms)) {
-    return claimPerms.includes(permission);
-  }
-  // When using env-configured email allowlists without custom permission claims, fall back to workspace gate.
-  return true;
+  if (!req.authUser?.emailVerified) return false;
+
+  const claimPerms = req.authUser.claims?.permissions;
+  return Array.isArray(claimPerms) && claimPerms.includes(permission);
 }
 
 function isVerifiedAdminRequest(req: AuthenticatedRequest): boolean {

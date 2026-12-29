@@ -321,4 +321,78 @@ describe('DriveMithra 2.0 — Telemetry Freshness & Diagnostics Security', () =>
     expect(customerSrc).toContain("setTab('home')");
     expect(customerSrc).toContain("setActiveNav('home')");
   });
+
+  it('eliminates legacy admin-role fallbacks across RBAC helper, Firestore rules, and Express API', async () => {
+    const { resolveAccessRights } = await import('../src/utils/rbac');
+
+    // Legacy /admins/{uid} record with role: 'admin' and NO explicit workspaces/permissions MUST fail closed
+    const legacyAdmin = resolveAccessRights({
+      isSuperAdmin: false,
+      staffAccess: {
+        uid: 'legacy_1',
+        role: 'admin',
+        active: true,
+      },
+      registeredRole: 'customer',
+    });
+    expect(legacyAdmin.hasPrivilegedAccess).toBe(false);
+    expect(legacyAdmin.allowedWorkspaces).toEqual(['customer']);
+    expect(legacyAdmin.permissions).toEqual([]);
+
+    // Staff record with missing active flag MUST fail closed
+    const missingActive = resolveAccessRights({
+      isSuperAdmin: false,
+      staffAccess: {
+        uid: 'legacy_2',
+        role: 'staff',
+        allowedWorkspaces: ['operations'],
+        permissions: ['ops_dispatch'],
+      },
+      registeredRole: 'customer',
+    });
+    expect(missingActive.hasPrivilegedAccess).toBe(false);
+    expect(missingActive.allowedWorkspaces).toEqual(['customer']);
+
+    const rulesSrc = fs.readFileSync(path.resolve(ROOT, 'firestore.rules'), 'utf8');
+    expect(rulesSrc).not.toContain("!('permissions' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data)");
+    expect(rulesSrc).not.toContain("!('active' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data)");
+
+    const apiSrc = fs.readFileSync(path.resolve(ROOT, 'server/routes/api.ts'), 'utf8');
+    expect(apiSrc).not.toContain('STAFF_OPERATIONS_EMAILS');
+    expect(apiSrc).not.toContain('STAFF_ADMIN_EMAILS');
+    expect(apiSrc).not.toContain('parseEmailAllowlist');
+  });
+
+  it('integrates Hyderabad autocomplete, Zone Explorer, Fare Estimator, SEO, and dedicated legal/contact pages', () => {
+    const landingSrc = fs.readFileSync(
+      path.resolve(ROOT, 'src/components/portal/LuxuryLandingPage.tsx'),
+      'utf8',
+    );
+    expect(landingSrc).toContain('LuxuryLocationAutocomplete');
+    expect(landingSrc).toContain('LuxuryHyderabadZoneExplorer');
+    expect(landingSrc).toContain('LuxuryFareEstimator');
+    expect(landingSrc).toContain('fetchPriority');
+    expect(landingSrc).toContain("loading={priority ? 'eager' : 'lazy'}");
+
+    const toolsSrc = fs.readFileSync(
+      path.resolve(ROOT, 'src/components/portal/LuxuryMobilityTools.tsx'),
+      'utf8',
+    );
+    expect(toolsSrc).toContain('/api/locations/search');
+    expect(toolsSrc).toContain('calculateFareEstimate');
+    expect(toolsSrc).toContain('HYDERABAD_ZONE_DETAILS');
+
+    const legalSrc = fs.readFileSync(
+      path.resolve(ROOT, 'src/pages/LegalAndContactPages.tsx'),
+      'utf8',
+    );
+    expect(legalSrc).toContain('Privacy Policy');
+    expect(legalSrc).toContain('Terms & Conditions');
+    expect(legalSrc).toContain('Cancellation & Refund Policy');
+    expect(legalSrc).toContain('Contact DriveMithra');
+
+    const indexSrc = fs.readFileSync(path.resolve(ROOT, 'index.html'), 'utf8');
+    expect(indexSrc).toContain('FAQPage');
+    expect(indexSrc).toContain('name="robots"');
+  });
 });
