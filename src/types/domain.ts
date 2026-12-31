@@ -191,6 +191,8 @@ export interface DriverDocumentRecord {
   uploadedAt?: unknown;
 }
 
+export type NotificationCategory = 'trip' | 'payment' | 'safety' | 'account';
+
 export interface NotificationRecord {
   notificationId: string;
   userId: string;
@@ -198,6 +200,8 @@ export interface NotificationRecord {
   body: string;
   read: boolean;
   bookingId?: string;
+  category?: NotificationCategory;
+  dedupeKey?: string;
   createdAt?: unknown;
 }
 
@@ -392,6 +396,11 @@ export interface FareEstimateBreakdown {
   bookingType: BookingCategory;
   durationHours: number;
   isNightWindow: boolean;
+  isPeakTrafficWindow?: boolean;
+  surgeMultiplier?: number;
+  surgeSurchargeInr?: number;
+  surgeZoneLabel?: string;
+  surgeReason?: string;
   baseFareInr: number;
   extraHoursChargeInr: number;
   nightSurchargeInr: number;
@@ -615,6 +624,90 @@ export interface SystemSettingsRecord {
   supportHelpline: string;
   allowNewRegistrations: boolean;
   maintenanceNotice: string;
+  surgeEnabled?: boolean;
+  peakMorningBonusPercent?: number;
+  peakEveningBonusPercent?: number;
+  hitecGachibowliBonusPercent?: number;
+  maxSurgeMultiplier?: number;
   updatedBy?: string;
   updatedAt?: unknown;
+}
+
+export type ContactInquiryTopic =
+  | 'Booking & Service Area'
+  | 'Corporate / Executive Travel'
+  | 'Become a Driver Partner'
+  | 'Billing, Fare or Refund'
+  | 'Privacy / Data Request';
+
+export type ContactInquiryStatus = 'open' | 'in_review' | 'resolved';
+
+export interface ContactInquiryRecord {
+  inquiryId: string;
+  ticketRef: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  topic: ContactInquiryTopic;
+  message: string;
+  status: ContactInquiryStatus;
+  adminNotes?: string;
+  resolvedBy?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type RecurringFrequency = 'daily' | 'weekdays' | 'weekly' | 'custom';
+export type RecurringScheduleStatus = 'active' | 'paused';
+
+export interface RecurringBookingRecord {
+  scheduleId: string;
+  customerId: string;
+  label: string;
+  vehicleId: string;
+  vehicleSummary: string;
+  bookingType: BookingCategory;
+  pickupAddress: string;
+  pickupArea?: string;
+  destinationAddress?: string;
+  pickupTime: string;
+  estimatedDurationHours: number;
+  frequency: RecurringFrequency;
+  daysOfWeek: number[]; // 0 = Sun ... 6 = Sat
+  nextRunDate: string; // YYYY-MM-DD
+  preferredDriverId?: string;
+  preferredDriverName?: string;
+  specialInstructions?: string;
+  status: RecurringScheduleStatus;
+  lastBookedBookingId?: string;
+  lastBookedAtMs?: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface TripMessageRecord {
+  messageId: string;
+  bookingId: string;
+  senderUid: string;
+  senderRole: 'customer' | 'driver' | 'admin' | 'super_admin';
+  senderLabel: string;
+  templateKey: string;
+  text: string;
+  createdAt?: unknown;
+}
+
+export type DriverTipStatus = 'recorded' | 'settled';
+
+export interface DriverTipRecord {
+  tipId: string;
+  bookingId: string;
+  bookingReference: string;
+  customerId: string;
+  customerName: string;
+  driverId: string;
+  driverName: string;
+  amountInr: number;
+  note?: string;
+  status: DriverTipStatus;
+  createdAt?: unknown;
 }

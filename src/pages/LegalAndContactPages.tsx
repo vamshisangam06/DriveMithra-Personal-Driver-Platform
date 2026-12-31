@@ -10,6 +10,8 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { DEFAULT_HYDERABAD_PRICING_RULES } from '../../server/services/pricingEngine';
+import { submitPublicContactInquiry } from '../services/firestore';
+import type { ContactInquiryTopic } from '../types/domain';
 
 export type PublicSubPage = 'contact' | 'privacy' | 'terms' | 'cancellation';
 
@@ -31,12 +33,14 @@ export function LegalAndContactPage({
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [topic, setTopic] = useState('Booking & Service Area');
+  const [topic, setTopic] = useState<ContactInquiryTopic>('Booking & Service Area');
   const [message, setMessage] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [ticketRef, setTicketRef] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
-  const handleContactSubmit = (e: React.FormEvent) => {
+  const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = name.trim();
     const cleanEmail = email.trim();
@@ -56,7 +60,26 @@ export function LegalAndContactPage({
     }
 
     setFormError(null);
-    setSubmitted(true);
+    setSubmitting(true);
+    try {
+      const result = await submitPublicContactInquiry({
+        fullName: cleanName,
+        email: cleanEmail,
+        phone: phone.trim(),
+        topic,
+        message: cleanMsg,
+      });
+      setTicketRef(result.ticketRef);
+      setSubmitted(true);
+    } catch (err) {
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : 'We could not save your enquiry right now. Please try again shortly.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const tabItems: { id: PublicSubPage; label: string }[] = [
@@ -268,11 +291,16 @@ export function LegalAndContactPage({
                     style={{ fontFamily: 'var(--font-editorial)' }}
                     className="text-2xl font-medium text-[#14243A]"
                   >
-                    Inquiry Captured
+                    Enquiry Received
                   </h3>
+                  {ticketRef ? (
+                    <p className="inline-block px-3 py-1 rounded-md bg-[#F6F2E9] border border-[#C5A46D]/40 text-xs font-mono font-semibold text-[#14243A]">
+                      Reference: {ticketRef}
+                    </p>
+                  ) : null}
                   <p className="text-sm text-[#68778A] max-w-md mx-auto leading-relaxed">
                     Thank you, <span className="font-semibold text-[#172B43]">{name.trim()}</span>. Your message regarding{' '}
-                    <span className="font-medium text-[#172B43]">{topic}</span> has been validated locally. Because public email dispatch is not connected yet, signed-in customers and drivers should submit tracked requests inside their portal for immediate Operations review.
+                    <span className="font-medium text-[#172B43]">{topic}</span> has been saved securely for our Hyderabad Operations team. Please keep your reference number handy for follow-ups.
                   </p>
                   <div className="pt-2 flex flex-wrap justify-center gap-3">
                     <button
@@ -286,6 +314,7 @@ export function LegalAndContactPage({
                       type="button"
                       onClick={() => {
                         setSubmitted(false);
+                        setTicketRef(null);
                         setMessage('');
                       }}
                       className="h-10 px-5 rounded-md border border-slate-200 text-[#172B43] text-xs font-semibold cursor-pointer"
@@ -362,14 +391,14 @@ export function LegalAndContactPage({
                       <select
                         id="contact-topic"
                         value={topic}
-                        onChange={(e) => setTopic(e.target.value)}
+                        onChange={(e) => setTopic(e.target.value as ContactInquiryTopic)}
                         className="w-full h-11 px-3 rounded-md border border-slate-200 bg-[#F6F2E9]/35 text-sm focus:outline-none focus:ring-2 focus:ring-[#12A89D] cursor-pointer"
                       >
-                        <option>Booking &amp; Service Area</option>
-                        <option>Corporate / Executive Travel</option>
-                        <option>Become a Driver Partner</option>
-                        <option>Billing, Fare or Refund</option>
-                        <option>Privacy / Data Request</option>
+                        <option value="Booking & Service Area">Booking &amp; Service Area</option>
+                        <option value="Corporate / Executive Travel">Corporate / Executive Travel</option>
+                        <option value="Become a Driver Partner">Become a Driver Partner</option>
+                        <option value="Billing, Fare or Refund">Billing, Fare or Refund</option>
+                        <option value="Privacy / Data Request">Privacy / Data Request</option>
                       </select>
                     </div>
                   </div>
@@ -390,9 +419,10 @@ export function LegalAndContactPage({
 
                   <button
                     type="submit"
-                    className="h-11 px-7 rounded-md bg-[#14243A] hover:bg-[#1D324F] text-white text-sm font-semibold transition-colors cursor-pointer"
+                    disabled={submitting}
+                    className="h-11 px-7 rounded-md bg-[#14243A] hover:bg-[#1D324F] disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors cursor-pointer"
                   >
-                    Submit Enquiry
+                    {submitting ? 'Submitting Enquiry…' : 'Submit Enquiry'}
                   </button>
                 </form>
               )}

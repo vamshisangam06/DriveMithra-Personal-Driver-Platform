@@ -25,6 +25,11 @@ import {
   uploadBytesResumable,
 } from 'firebase/storage';
 import { auth, db, handleFirestoreError, OperationType, storage } from '../firebase/config';
+import {
+  evaluateRescheduleEligibility,
+  redactAddressToZone,
+  validateRescheduleSlot,
+} from '../utils/bookingPolicy';
 import type {
   AdminAuditLog,
   BookingCategory,
@@ -43,6 +48,7 @@ import type {
   DriverLocationRecord,
   DriverPrivateInfo,
   DriverProfile,
+  DriverTipRecord,
   DriverVerificationStatus,
   EmergencyIncidentRecord,
   EmergencyIncidentType,
@@ -51,6 +57,7 @@ import type {
   FareEstimateBreakdown,
   FavoriteDriverRecord,
   LocationSuggestion,
+  NotificationCategory,
   NotificationRecord,
   PaymentMethodType,
   PaymentRecord,
@@ -58,6 +65,9 @@ import type {
   PayoutRecord,
   PricingRule,
   PromotionalCampaign,
+  RecurringBookingRecord,
+  RecurringFrequency,
+  RecurringScheduleStatus,
   RefundRecord,
   ReviewRecord,
   ReviewStatus,
@@ -67,6 +77,7 @@ import type {
   SupportTicketStatus,
   SystemSettingsRecord,
   TransmissionType,
+  TripMessageRecord,
   UserPrivateContact,
   UserProfile,
   UserRole,
@@ -1321,7 +1332,17 @@ export async function estimateFareFromServer(input: {
   bookingType: BookingCategory;
   durationHours: number;
   pickupHour24?: number;
+  pickupZone?: string;
+  pickupAddress?: string;
+  isWeekend?: boolean;
   ruleOverride?: Partial<PricingRule>;
+  surgeConfig?: {
+    surgeEnabled?: boolean;
+    peakMorningBonusPercent?: number;
+    peakEveningBonusPercent?: number;
+    hitecGachibowliBonusPercent?: number;
+    maxSurgeMultiplier?: number;
+  };
 }): Promise<FareEstimateBreakdown> {
   const res = await fetch('/api/pricing/estimate', {
     method: 'POST',
@@ -1352,6 +1373,7 @@ interface MatchDriversApiResponse {
     totalTrips: number;
     matchedZone: string;
     distanceKm: number;
+    estimatedEtaMinutes?: number;
     score: number;
   }[];
   requestExpiresAtMs: number;
@@ -1383,6 +1405,10 @@ async function requestDriverMatchFromServer(payload: {
   vehicleTransmission: TransmissionType;
   excludeDriverIds?: string[];
   preferredDriverId?: string;
+  dispatchConfig?: {
+    matchingWindowMinutes?: number;
+    autoDispatchRadiusKm?: number;
+  };
   ruleOverride?: Partial<PricingRule>;
   serviceAreas: ServiceArea[];
   candidates: DriverProfile[];
@@ -1413,6 +1439,7 @@ async function createBookingNotification(
   bookingId: string,
   title: string,
   body: string,
+  options?: { category?: NotificationCategory; dedupeKey?: string },
 ): Promise<void> {
   const notificationId = generateId('ntf');
   try {
@@ -1423,6 +1450,8 @@ async function createBookingNotification(
       title: title.slice(0, 120),
       body: body.slice(0, 400),
       read: false,
+      ...(options?.category ? { category: options.category } : {}),
+      ...(options?.dedupeKey ? { dedupeKey: options.dedupeKey.slice(0, 128) } : {}),
       createdAt: serverTimestamp(),
     });
   } catch {
@@ -1469,7 +1498,10 @@ export async function createAndDispatchBooking(
 }> {
   const draft = bookingDraftSchema.parse(rawDraft);
   const hour24 = Number(draft.pickupTime.split(':')[0] || '10');
-  const candidates = await listVerifiedCandidateDrivers();
+  const [candidates, sysCfg] = await Promise.all([
+    listVerifiedCandidateDrivers(),
+    fetchSystemSettings().catch(() => DEFAULT_SYSTEM_SETTINGS),
+  ]);
 
   const matchResult = await requestDriverMatchFromServer({
     city: 'Hyderabad',
@@ -1483,6 +1515,10 @@ export async function createAndDispatchBooking(
         : undefined,
     vehicleTransmission: vehicle.transmissionType,
     preferredDriverId: draft.preferredDriverId,
+    dispatchConfig: {
+      matchingWindowMinutes: sysCfg.matchingWindowMinutes,
+      autoDispatchRadiusKm: sysCfg.autoDispatchRadiusKm,
+    },
     ruleOverride: activePricingRule,
     serviceAreas: activeServiceAreas,
     candidates,
@@ -1498,12 +1534,12 @@ export async function createAndDispatchBooking(
     bookingReference,
     customerId,
     vehicleId: vehicle.vehicleId,
-    vehicleSummary: `${vehicle.brand} ${vehicle.model} (${vehicle.registrationNumber})`,
+    vehicleSummary: `${vehicle.brand} ${vehicle.model} (${vehicle.registrationNumber})`.slice(0, 120),
     vehicleTransmission: vehicle.transmissionType,
     bookingType: draft.bookingType,
-    city: matchResult.areaCheck.city || 'Hyderabad',
-    pickupAddress: draft.pickupAddress,
-    pickupArea: draft.pickupArea || matchResult.areaCheck.matchedZone,
+    city: (matchResult.areaCheck.city || 'Hyderabad').slice(0, 64),
+    pickupAddress: draft.pickupAddress.slice(0, 300),
+    pickupArea: (draft.pickupArea || matchResult.areaCheck.matchedZone || 'Hyderabad').slice(0, 80),
     pickupLat: matchResult.areaCheck.coordinates.lat,
     pickupLng: matchResult.areaCheck.coordinates.lng,
     ...(draft.destinationAddress ? { destinationAddress: draft.destinationAddress } : {}),
@@ -1629,7 +1665,10 @@ export async function retryBookingMatching(
     .filter((r) => r.requestStatus === 'rejected')
     .map((r) => r.driverId);
 
-  const candidates = await listVerifiedCandidateDrivers();
+  const [candidates, sysCfg] = await Promise.all([
+    listVerifiedCandidateDrivers(),
+    fetchSystemSettings().catch(() => DEFAULT_SYSTEM_SETTINGS),
+  ]);
   const hour24 = Number(booking.pickupTime.split(':')[0] || '10');
   const matchResult = await requestDriverMatchFromServer({
     city: booking.city || 'Hyderabad',
@@ -1644,6 +1683,10 @@ export async function retryBookingMatching(
     vehicleTransmission,
     excludeDriverIds: rejectedDriverIds,
     preferredDriverId: booking.preferredDriverId,
+    dispatchConfig: {
+      matchingWindowMinutes: sysCfg.matchingWindowMinutes,
+      autoDispatchRadiusKm: sysCfg.autoDispatchRadiusKm,
+    },
     ruleOverride: activePricingRule,
     serviceAreas: activeServiceAreas,
     candidates,
@@ -1890,6 +1933,26 @@ export async function rejectBookingRequest(request: BookingRequestRecord): Promi
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+
+  await appendBookingEvent(
+    request.bookingId,
+    request.driverId,
+    'driver',
+    'matching',
+    'matching',
+    'Driver declined dispatch offer; booking remains eligible for other verified drivers.',
+  );
+
+  await createBookingNotification(
+    request.customerId,
+    request.bookingId,
+    `Finding Another Chauffeur · ${request.bookingReference}`,
+    'A nearby chauffeur could not take this slot. Your booking remains active for automatic re-dispatch — tap Retry Match anytime for an instant search.',
+    {
+      category: 'trip',
+      dedupeKey: `declined_${request.bookingId}_${request.driverId}`,
+    },
+  );
 }
 
 export async function expireDriverRequest(request: BookingRequestRecord): Promise<void> {
@@ -1991,6 +2054,54 @@ export async function getCancellationPreviewFromServer(
     };
   }
   return (await res.json()) as { cancellationFeeInr: number; policyNote: string };
+}
+
+export async function rescheduleCustomerBooking(
+  booking: BookingRecord,
+  newBookingDate: string,
+  newPickupTime: string,
+): Promise<void> {
+  const eligibility = evaluateRescheduleEligibility(booking);
+  if (!eligibility.allowed) {
+    throw new Error(
+      eligibility.reason || 'Only upcoming bookings at least 2 hours before pickup can be rescheduled.',
+    );
+  }
+  const cleanDate = newBookingDate.trim();
+  const cleanTime = newPickupTime.trim();
+  const slotError = validateRescheduleSlot(cleanDate, cleanTime);
+  if (slotError) {
+    throw new Error(slotError);
+  }
+
+  const path = `bookings/${booking.bookingId}`;
+  try {
+    await updateDoc(doc(db, 'bookings', booking.bookingId), {
+      bookingDate: cleanDate,
+      pickupTime: cleanTime,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+
+  await appendBookingEvent(
+    booking.bookingId,
+    booking.customerId,
+    'customer',
+    booking.bookingStatus,
+    booking.bookingStatus,
+    `Customer rescheduled booking from ${booking.bookingDate} ${booking.pickupTime} to ${cleanDate} ${cleanTime}.`,
+  );
+
+  if (booking.assignedDriverId) {
+    await createBookingNotification(
+      booking.assignedDriverId,
+      booking.bookingId,
+      `Booking Rescheduled · ${booking.bookingReference}`,
+      `Customer updated pickup time to ${cleanDate} at ${cleanTime}.`,
+    );
+  }
 }
 
 export async function cancelCustomerBooking(
@@ -2456,40 +2567,40 @@ export async function adminManualAssignDriver(
       acceptedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-
-    await appendBookingEvent(
-      booking.bookingId,
-      actor.uid,
-      'admin',
-      booking.bookingStatus,
-      'accepted',
-      `Manual assignment to ${driver.fullName}: ${cleanReason}`,
-    );
-
-    await writeAdminAuditLog(
-      'MANUAL_DRIVER_ASSIGNMENT',
-      'bookings',
-      booking.bookingId,
-      `Assigned ${driver.fullName} to ${booking.bookingReference}: ${cleanReason}`,
-    );
-
-    await Promise.all([
-      createBookingNotification(
-        booking.customerId,
-        booking.bookingId,
-        `Driver Assigned · ${booking.bookingReference}`,
-        `Operations assigned verified chauffeur ${driver.fullName} for your ${booking.vehicleSummary} trip.`,
-      ),
-      createBookingNotification(
-        driver.driverId,
-        booking.bookingId,
-        `Assigned by Operations · ${booking.bookingReference}`,
-        `${booking.vehicleSummary} · ${booking.pickupAddress} on ${booking.bookingDate} at ${booking.pickupTime}.`,
-      ),
-    ]);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+
+  await appendBookingEvent(
+    booking.bookingId,
+    actor.uid,
+    'admin',
+    booking.bookingStatus,
+    'accepted',
+    `Manual assignment to ${driver.fullName}: ${cleanReason}`,
+  );
+
+  await writeAdminAuditLog(
+    'MANUAL_DRIVER_ASSIGNMENT',
+    'bookings',
+    booking.bookingId,
+    `Assigned ${driver.fullName} to ${booking.bookingReference}: ${cleanReason}`,
+  );
+
+  await Promise.all([
+    createBookingNotification(
+      booking.customerId,
+      booking.bookingId,
+      `Driver Assigned · ${booking.bookingReference}`,
+      `Operations assigned verified chauffeur ${driver.fullName} for your ${booking.vehicleSummary} trip.`,
+    ),
+    createBookingNotification(
+      driver.driverId,
+      booking.bookingId,
+      `Assigned by Operations · ${booking.bookingReference}`,
+      `${booking.vehicleSummary} · ${booking.pickupAddress} on ${booking.bookingDate} at ${booking.pickupTime}.`,
+    ),
+  ]);
 }
 
 // =========================================================================
@@ -2588,17 +2699,18 @@ export async function confirmCustomerVehicleHandover(
       handoverConfirmedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    await appendBookingEvent(
-      booking.bookingId,
-      booking.customerId,
-      'customer',
-      booking.bookingStatus,
-      booking.bookingStatus,
-      'Customer confirmed vehicle handover inspection checklist.',
-    );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+
+  await appendBookingEvent(
+    booking.bookingId,
+    booking.customerId,
+    'customer',
+    booking.bookingStatus,
+    booking.bookingStatus,
+    'Customer confirmed vehicle handover inspection checklist.',
+  );
 }
 
 export async function verifyOtpAndStartTrip(
@@ -2847,10 +2959,17 @@ export async function completeTripWithServerFare(
 
 export async function generateTripShareLink(
   booking: BookingRecord,
-  sharedByName?: string,
+  _sharedByName?: string,
 ): Promise<{ token: string; shareUrl: string }> {
   const token = await auth.currentUser?.getIdToken();
   if (!token) throw new Error('Sign in required to share trip details.');
+
+  const city = booking.city || 'Hyderabad';
+  const driverFirstName = (booking.assignedDriverName || 'Chauffeur').trim().split(/\s+/)[0] || 'Chauffeur';
+  const pickupArea = booking.pickupArea || redactAddressToZone(booking.pickupAddress, city);
+  const destinationArea = booking.destinationAddress
+    ? redactAddressToZone(booking.destinationAddress, city)
+    : undefined;
 
   const res = await fetch('/api/trips/share-token', {
     method: 'POST',
@@ -2861,14 +2980,13 @@ export async function generateTripShareLink(
     body: JSON.stringify({
       bookingId: booking.bookingId,
       bookingReference: booking.bookingReference,
-      city: booking.city || 'Hyderabad',
+      city,
       vehicleSummary: booking.vehicleSummary,
-      driverName: booking.assignedDriverName || 'Verified Chauffeur',
-      pickupAddress: booking.pickupAddress,
-      ...(booking.destinationAddress ? { destinationAddress: booking.destinationAddress } : {}),
+      driverFirstName,
+      pickupArea,
+      ...(destinationArea ? { destinationArea } : {}),
       bookingStatus: booking.bookingStatus,
       ...(booking.driverEtaMinutes !== undefined ? { etaMinutes: booking.driverEtaMinutes } : {}),
-      ...(sharedByName ? { sharedByName } : {}),
     }),
   });
   const json = (await res.json()) as { token?: string; error?: { message?: string } };
@@ -3070,6 +3188,103 @@ export async function adminResolveSupportTicket(
       'support_tickets',
       ticketId,
       `Marked support ticket ${ticketId} as ${status}${adminResolution ? `: ${adminResolution.slice(0, 120)}` : ''}.`,
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function submitPublicContactInquiry(input: {
+  fullName: string;
+  email: string;
+  phone?: string;
+  topic: import('../types/domain').ContactInquiryTopic;
+  message: string;
+}): Promise<{ inquiryId: string; ticketRef: string }> {
+  const res = await fetch('/api/support/contact', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fullName: input.fullName,
+      email: input.email,
+      phone: input.phone ?? '',
+      topic: input.topic,
+      message: input.message,
+    }),
+  });
+
+  const body = (await res.json().catch(() => ({}))) as {
+    validated?: boolean;
+    inquiryId?: string;
+    ticketRef?: string;
+    sanitized?: {
+      fullName: string;
+      email: string;
+      phone: string;
+      topic: import('../types/domain').ContactInquiryTopic;
+      message: string;
+    };
+    error?: { message?: string };
+  };
+
+  if (!res.ok || !body.validated || !body.inquiryId || !body.ticketRef || !body.sanitized) {
+    throw new Error(body.error?.message || 'Unable to validate your enquiry. Please check all fields.');
+  }
+
+  const path = `contact_inquiries/${body.inquiryId}`;
+  try {
+    await setDoc(doc(db, 'contact_inquiries', body.inquiryId), {
+      inquiryId: body.inquiryId,
+      ticketRef: body.ticketRef,
+      fullName: body.sanitized.fullName,
+      email: body.sanitized.email,
+      phone: body.sanitized.phone,
+      topic: body.sanitized.topic,
+      message: body.sanitized.message,
+      status: 'open',
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+
+  return { inquiryId: body.inquiryId, ticketRef: body.ticketRef };
+}
+
+export async function adminListContactInquiries(): Promise<
+  import('../types/domain').ContactInquiryRecord[]
+> {
+  const path = 'contact_inquiries';
+  try {
+    const snap = await getDocs(
+      query(collection(db, path), orderBy('createdAt', 'desc'), limit(50)),
+    );
+    return snap.docs.map((d) => d.data() as import('../types/domain').ContactInquiryRecord);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function adminUpdateContactInquiryStatus(
+  inquiryId: string,
+  status: import('../types/domain').ContactInquiryStatus,
+  adminNotes?: string,
+): Promise<void> {
+  const actor = auth.currentUser;
+  if (!actor) throw new Error('Authorized staff sign-in required.');
+  const path = `contact_inquiries/${inquiryId}`;
+  try {
+    await updateDoc(doc(db, 'contact_inquiries', inquiryId), {
+      status,
+      ...(adminNotes !== undefined ? { adminNotes: adminNotes.trim().slice(0, 400) } : {}),
+      resolvedBy: actor.uid,
+      updatedAt: serverTimestamp(),
+    });
+    await writeAdminAuditLog(
+      `CONTACT_INQUIRY_${status.toUpperCase()}`,
+      'contact_inquiries',
+      inquiryId,
+      `Marked public contact enquiry ${inquiryId} as ${status}.`,
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -3339,6 +3554,14 @@ export async function verifyAndRecordBookingPayment(
     verifyJson.receiptNumber || `SRT-RCPT-${booking.bookingReference.replace(/[^A-Z0-9]/gi, '')}`;
   const paymentMethod: PaymentMethodType = verifyJson.paymentMethod || 'upi';
   const expectedAmount = booking.finalFare ?? booking.estimatedFare;
+  if (existingPay.exists()) {
+    const existingAmount = (existingPay.data() as PaymentRecord).amount;
+    if (existingAmount !== expectedAmount) {
+      throw new Error(
+        `Payment order amount (₹${existingAmount}) no longer matches the booking fare (₹${expectedAmount}). Contact Operations to reconcile before retrying.`,
+      );
+    }
+  }
   const att = verifyJson.attestation;
 
   const batch = writeBatch(db);
@@ -3422,10 +3645,18 @@ export async function verifyAndRecordBookingPayment(
     updatedAt: now,
   });
 
+  const batchPath = [
+    `payments/${paymentId}`,
+    ...(booking.assignedDriverId && (!existingEarn || !existingEarn.exists())
+      ? [`driver_earnings/${earningId}`]
+      : []),
+    `bookings/${booking.bookingId}`,
+  ].join(', ');
+
   try {
     await batch.commit();
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `bookings/${booking.bookingId}`);
+    handleFirestoreError(error, OperationType.WRITE, batchPath);
   }
 
   await appendBookingEvent(
@@ -4399,6 +4630,11 @@ export const DEFAULT_SYSTEM_SETTINGS: Omit<SystemSettingsRecord, 'updatedAt'> = 
   supportHelpline: '+91 40 4890 1122',
   allowNewRegistrations: true,
   maintenanceNotice: '',
+  surgeEnabled: true,
+  peakMorningBonusPercent: 12,
+  peakEveningBonusPercent: 20,
+  hitecGachibowliBonusPercent: 15,
+  maxSurgeMultiplier: 1.6,
 };
 
 export async function fetchSystemSettings(): Promise<SystemSettingsRecord> {
@@ -4492,6 +4728,73 @@ export function downloadBookingsReportCsv(bookings: BookingRecord[]): void {
   );
 }
 
+/**
+ * Exports customer-facing past trip summaries joined with matching invoice/payment
+ * records as a formula-safe CSV file (zero OTPs, phone numbers, or gateway secrets).
+ */
+export function downloadCustomerTripsAndInvoicesCsv(
+  bookings: BookingRecord[],
+  payments: PaymentRecord[],
+): void {
+  const paymentByBookingId = new Map<string, PaymentRecord>();
+  for (const p of payments) {
+    if (!paymentByBookingId.has(p.bookingId)) {
+      paymentByBookingId.set(p.bookingId, p);
+    }
+  }
+
+  triggerCsvDownload(
+    `DriveMithra-Trips-Invoices-${new Date().toISOString().slice(0, 10)}.csv`,
+    [
+      'Booking Ref',
+      'Invoice / Receipt #',
+      'Date',
+      'Time',
+      'Package',
+      'Pickup Area',
+      'Pickup Address',
+      'Destination',
+      'Vehicle',
+      'Assigned Chauffeur',
+      'Duration (Hours)',
+      'Booking Status',
+      'Payment Status',
+      'Payment Method',
+      'Ride Subtotal (INR)',
+      'Platform Fee (INR)',
+      'GST (INR)',
+      'Total Amount (INR)',
+    ],
+    bookings.map((b) => {
+      const payment = paymentByBookingId.get(b.bookingId);
+      const rideSubtotal = payment?.rideSubtotalInr ?? b.rideSubtotalInr ?? '';
+      const platformFee = payment?.platformFeeInr ?? b.platformFeeInr ?? '';
+      const gst = payment?.gstInr ?? b.gstInr ?? '';
+      const total = payment?.amount ?? b.finalFare ?? b.estimatedFare;
+      return [
+        b.bookingReference,
+        payment?.receiptNumber || b.receiptNumber || '',
+        b.bookingDate,
+        b.pickupTime,
+        b.bookingType,
+        b.pickupArea || 'Hyderabad',
+        b.pickupAddress,
+        b.destinationAddress || '',
+        b.vehicleSummary,
+        b.assignedDriverName || 'Unassigned',
+        b.estimatedDurationHours,
+        b.bookingStatus,
+        b.paymentStatus,
+        payment?.paymentMethod || (b.paymentStatus === 'paid' ? 'razorpay' : ''),
+        rideSubtotal,
+        platformFee,
+        gst,
+        total,
+      ];
+    }),
+  );
+}
+
 export function downloadRevenueReportCsv(payments: PaymentRecord[]): void {
   triggerCsvDownload(
     `DriveMithra-Revenue-${new Date().toISOString().slice(0, 10)}.csv`,
@@ -4563,3 +4866,448 @@ export function downloadDriverPerformanceCsv(
     ]),
   );
 }
+
+// =========================================================================
+// PHASE 10: NOTIFICATION CENTER, RECURRING BOOKINGS & TRIP QUICK MESSAGES
+// =========================================================================
+
+export async function markAllNotificationsRead(unreadIds: string[]): Promise<void> {
+  const uniqueIds = Array.from(new Set(unreadIds.filter((id) => Boolean(id && id.trim())))).slice(
+    0,
+    100,
+  );
+  if (uniqueIds.length === 0) return;
+
+  const batch = writeBatch(db);
+  for (const id of uniqueIds) {
+    batch.update(doc(db, 'notifications', id), { read: true });
+  }
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `notifications/${uniqueIds[0]}`);
+  }
+}
+
+export async function listCustomerRecurringBookings(
+  customerId: string,
+): Promise<RecurringBookingRecord[]> {
+  try {
+    const q = query(
+      collection(db, 'recurring_bookings'),
+      where('customerId', '==', customerId),
+      limit(40),
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as RecurringBookingRecord)
+      .sort((a, b) => a.nextRunDate.localeCompare(b.nextRunDate));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'recurring_bookings');
+  }
+}
+
+export interface CreateRecurringBookingInput {
+  label: string;
+  bookingType: BookingCategory;
+  pickupAddress: string;
+  pickupArea?: string;
+  destinationAddress?: string;
+  pickupTime: string;
+  estimatedDurationHours: number;
+  frequency: RecurringFrequency;
+  daysOfWeek: number[];
+  nextRunDate: string;
+  preferredDriverId?: string;
+  preferredDriverName?: string;
+  specialInstructions?: string;
+}
+
+export async function createRecurringBooking(
+  customerId: string,
+  vehicle: CustomerVehicle,
+  input: CreateRecurringBookingInput,
+): Promise<RecurringBookingRecord> {
+  const scheduleId = generateId('rec');
+  const validDays = Array.from(
+    new Set(input.daysOfWeek.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)),
+  ).slice(0, 7);
+  if (validDays.length === 0) {
+    throw new Error('Select at least one day of the week.');
+  }
+
+  const vehicleSummary = `${vehicle.brand} ${vehicle.model} (${vehicle.transmissionType === 'automatic' ? 'Auto' : 'Manual'})`.slice(
+    0,
+    120,
+  );
+
+  const payload = {
+    scheduleId,
+    customerId,
+    label: input.label.trim().slice(0, 80),
+    vehicleId: vehicle.vehicleId,
+    vehicleSummary,
+    bookingType: input.bookingType,
+    pickupAddress: input.pickupAddress.trim().slice(0, 300),
+    ...(input.pickupArea?.trim() ? { pickupArea: input.pickupArea.trim().slice(0, 80) } : {}),
+    ...(input.destinationAddress?.trim()
+      ? { destinationAddress: input.destinationAddress.trim().slice(0, 300) }
+      : {}),
+    pickupTime: input.pickupTime.trim().slice(0, 16),
+    estimatedDurationHours: Math.max(1, Math.min(24, Number(input.estimatedDurationHours) || 4)),
+    frequency: input.frequency,
+    daysOfWeek: validDays,
+    nextRunDate: input.nextRunDate.trim().slice(0, 20),
+    ...(input.preferredDriverId?.trim()
+      ? { preferredDriverId: input.preferredDriverId.trim() }
+      : {}),
+    ...(input.preferredDriverName?.trim()
+      ? { preferredDriverName: input.preferredDriverName.trim().slice(0, 100) }
+      : {}),
+    ...(input.specialInstructions?.trim()
+      ? { specialInstructions: input.specialInstructions.trim().slice(0, 300) }
+      : {}),
+    status: 'active' as RecurringScheduleStatus,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  const path = `recurring_bookings/${scheduleId}`;
+  try {
+    await setDoc(doc(db, 'recurring_bookings', scheduleId), payload);
+    return payload as unknown as RecurringBookingRecord;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateRecurringBooking(
+  scheduleId: string,
+  updates: Partial<
+    Pick<
+      RecurringBookingRecord,
+      | 'status'
+      | 'nextRunDate'
+      | 'lastBookedBookingId'
+      | 'lastBookedAtMs'
+      | 'pickupTime'
+      | 'estimatedDurationHours'
+      | 'label'
+      | 'specialInstructions'
+    >
+  >,
+): Promise<void> {
+  const path = `recurring_bookings/${scheduleId}`;
+  const patch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (updates.status === 'active' || updates.status === 'paused') patch.status = updates.status;
+  if (typeof updates.nextRunDate === 'string') patch.nextRunDate = updates.nextRunDate.trim().slice(0, 20);
+  if (typeof updates.lastBookedBookingId === 'string' && updates.lastBookedBookingId.trim()) {
+    patch.lastBookedBookingId = updates.lastBookedBookingId.trim();
+  }
+  if (typeof updates.lastBookedAtMs === 'number' && Number.isFinite(updates.lastBookedAtMs)) {
+    patch.lastBookedAtMs = updates.lastBookedAtMs;
+  }
+  if (typeof updates.pickupTime === 'string' && updates.pickupTime.trim()) {
+    patch.pickupTime = updates.pickupTime.trim().slice(0, 16);
+  }
+  if (typeof updates.estimatedDurationHours === 'number') {
+    patch.estimatedDurationHours = Math.max(1, Math.min(24, updates.estimatedDurationHours));
+  }
+  if (typeof updates.label === 'string' && updates.label.trim().length >= 2) {
+    patch.label = updates.label.trim().slice(0, 80);
+  }
+  if (typeof updates.specialInstructions === 'string') {
+    patch.specialInstructions = updates.specialInstructions.trim().slice(0, 300);
+  }
+
+  try {
+    await updateDoc(doc(db, 'recurring_bookings', scheduleId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteRecurringBooking(scheduleId: string): Promise<void> {
+  const path = `recurring_bookings/${scheduleId}`;
+  try {
+    await deleteDoc(doc(db, 'recurring_bookings', scheduleId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeTripMessages(
+  bookingId: string,
+  onData: (messages: TripMessageRecord[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  const q = query(
+    collection(db, 'bookings', bookingId, 'messages'),
+    orderBy('createdAt', 'asc'),
+    limit(40),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => d.data() as TripMessageRecord));
+    },
+    (error) => {
+      if (onError) {
+        onError(error instanceof Error ? error : new Error('Unable to load trip messages.'));
+      }
+    },
+  );
+}
+
+export async function sendTripQuickMessage(
+  booking: BookingRecord,
+  senderUid: string,
+  senderRole: 'customer' | 'driver',
+  senderLabel: string,
+  templateKey: string,
+  text: string,
+): Promise<TripMessageRecord> {
+  const messageId = generateId('msg');
+  const cleanLabel = senderLabel.trim().slice(0, 60) || (senderRole === 'driver' ? 'Chauffeur' : 'Customer');
+  const cleanKey = templateKey.trim().slice(0, 48) || 'quick_update';
+  const cleanText = text.trim().slice(0, 160);
+
+  const payload = {
+    messageId,
+    bookingId: booking.bookingId,
+    senderUid,
+    senderRole,
+    senderLabel: cleanLabel,
+    templateKey: cleanKey,
+    text: cleanText,
+    createdAt: serverTimestamp(),
+  };
+
+  const path = `bookings/${booking.bookingId}/messages/${messageId}`;
+  try {
+    await setDoc(doc(db, 'bookings', booking.bookingId, 'messages', messageId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+
+  const recipientUid = senderRole === 'customer' ? booking.assignedDriverId : booking.customerId;
+  if (recipientUid) {
+    await createBookingNotification(
+      recipientUid,
+      booking.bookingId,
+      `Trip Update · ${booking.bookingReference}`,
+      `${cleanLabel}: ${cleanText}`,
+      {
+        category: 'trip',
+        dedupeKey: `msg_${booking.bookingId}_${messageId}`,
+      },
+    );
+  }
+
+  return payload as unknown as TripMessageRecord;
+}
+
+export async function listCustomerDriverTips(customerId: string): Promise<DriverTipRecord[]> {
+  try {
+    const q = query(
+      collection(db, 'driver_tips'),
+      where('customerId', '==', customerId),
+      limit(100),
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as DriverTipRecord);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'driver_tips');
+  }
+}
+
+export async function listDriverReceivedTips(driverId: string): Promise<DriverTipRecord[]> {
+  try {
+    const q = query(
+      collection(db, 'driver_tips'),
+      where('driverId', '==', driverId),
+      limit(100),
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as DriverTipRecord);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'driver_tips');
+  }
+}
+
+export async function submitDriverTip(
+  booking: BookingRecord,
+  customerName: string,
+  amountInr: number,
+  note?: string,
+): Promise<DriverTipRecord> {
+  const actor = auth.currentUser;
+  if (!actor) throw new Error('Sign in required to send a tip.');
+  if (!booking.assignedDriverId || !booking.assignedDriverName) {
+    throw new Error('No chauffeur is assigned to this trip.');
+  }
+  const rounded = Math.round(amountInr);
+  if (!Number.isFinite(rounded) || rounded < 10 || rounded > 5000) {
+    throw new Error('Tip amount must be between ₹10 and ₹5,000.');
+  }
+
+  const tipId = `tip_${booking.bookingId}`;
+  const cleanNote = (note ?? '').trim().slice(0, 200);
+  const payload = {
+    tipId,
+    bookingId: booking.bookingId,
+    bookingReference: booking.bookingReference.slice(0, 32),
+    customerId: actor.uid,
+    customerName: (customerName.trim() || 'DriveMithra Customer').slice(0, 100),
+    driverId: booking.assignedDriverId,
+    driverName: booking.assignedDriverName.slice(0, 100),
+    amountInr: rounded,
+    ...(cleanNote ? { note: cleanNote } : {}),
+    status: 'recorded' as const,
+    createdAt: serverTimestamp(),
+  };
+
+  const path = `driver_tips/${tipId}`;
+  try {
+    await setDoc(doc(db, 'driver_tips', tipId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+
+  await createBookingNotification(
+    booking.assignedDriverId,
+    booking.bookingId,
+    `Tip Received · ₹${rounded} (${booking.bookingReference})`,
+    `${payload.customerName} added a ₹${rounded} digital tip${cleanNote ? `: "${cleanNote}"` : '.'}`,
+    {
+      category: 'payment',
+      dedupeKey: `tip_${booking.bookingId}`,
+    },
+  );
+
+  return payload as unknown as DriverTipRecord;
+}
+
+export async function adminListDriverTips(): Promise<DriverTipRecord[]> {
+  try {
+    const q = query(collection(db, 'driver_tips'), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as DriverTipRecord);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'driver_tips');
+  }
+}
+
+export function downloadFinanceReconciliationCsv(summary: {
+  grossBookingValueInr: number;
+  capturedGrossInr: number;
+  platformCommissionInr: number;
+  platformFeesInr: number;
+  actualPlatformRevenueInr: number;
+  gstCollectedInr: number;
+  driverNetPoolInr: number;
+  digitalTipsTotalInr: number;
+  digitalTipsCount: number;
+  payoutsPendingInr: number;
+  payoutsProcessedInr: number;
+  unsettledDriverBalanceInr: number;
+  unpaidCompletedCount: number;
+  refundedTotalInr: number;
+  ledgerDiscrepanciesCount: number;
+  reconciliationHealth: string;
+}): void {
+  triggerCsvDownload(
+    `DriveMithra-Finance-Reconciliation-${new Date().toISOString().slice(0, 10)}.csv`,
+    ['Line Item', 'Amount / Count', 'Notes'],
+    [
+      ['Gross Booking Value (GBV)', summary.grossBookingValueInr, 'Customer booking volume (not profit)'],
+      ['Captured Razorpay Gross', summary.capturedGrossInr, 'Settled customer payments'],
+      ['Platform Commission Revenue', summary.platformCommissionInr, 'Commission share'],
+      ['Platform Convenience Fees', summary.platformFeesInr, 'Booking platform fee'],
+      ['Actual Platform Revenue', summary.actualPlatformRevenueInr, 'Commission + platform fees'],
+      ['GST Pass-Through Collected', summary.gstCollectedInr, 'Tax liability collected'],
+      ['Driver Net Earnings Pool', summary.driverNetPoolInr, 'Payable chauffeur pool'],
+      ['Chauffeur Digital Tips (INR)', summary.digitalTipsTotalInr, '100% chauffeur, 0% commission'],
+      ['Digital Tips Count', summary.digitalTipsCount, 'Recorded post-trip tips'],
+      ['Pending Driver Payouts', summary.payoutsPendingInr, 'Requested or approved'],
+      ['Processed Driver Payouts', summary.payoutsProcessedInr, 'Completed settlements'],
+      ['Unsettled Driver Balance', summary.unsettledDriverBalanceInr, 'Net pool minus processed payouts'],
+      ['Refunded Customer Payments', summary.refundedTotalInr, 'Completed refunds'],
+      ['Unpaid Completed Trips', summary.unpaidCompletedCount, 'Audit count'],
+      ['Ledger Math Discrepancies', summary.ledgerDiscrepanciesCount, 'Captured payments > INR 1 diff'],
+      ['Reconciliation Health', summary.reconciliationHealth, 'balanced or attention'],
+    ],
+  );
+}
+
+export async function adminSettleDriverTip(tip: DriverTipRecord): Promise<void> {
+  const path = `driver_tips/${tip.tipId}`;
+  try {
+    await updateDoc(doc(db, 'driver_tips', tip.tipId), {
+      status: 'settled',
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+
+  await Promise.all([
+    writeAdminAuditLog(
+      'SETTLE_DRIVER_TIP',
+      'driver_tips',
+      tip.tipId,
+      `Settled digital tip of ₹${tip.amountInr} for ${tip.driverName} (${tip.bookingReference}).`,
+    ),
+    createBookingNotification(
+      tip.driverId,
+      tip.bookingId,
+      `Tip Settled · ₹${tip.amountInr} (${tip.bookingReference})`,
+      `Your ₹${tip.amountInr} customer appreciation tip has been marked settled.`,
+      {
+        category: 'payment',
+        dedupeKey: `tip_settled_${tip.tipId}`,
+      },
+    ),
+  ]);
+}
+
+export async function adminSettleDriverTipsBatch(
+  driverId: string,
+  driverName: string,
+  tips: DriverTipRecord[],
+): Promise<void> {
+  const pending = tips.filter((t) => t.status === 'recorded');
+  if (pending.length === 0) return;
+
+  const batch = writeBatch(db);
+  for (const tip of pending) {
+    batch.update(doc(db, 'driver_tips', tip.tipId), { status: 'settled' });
+  }
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, 'driver_tips');
+  }
+
+  const totalInr = pending.reduce((sum, t) => sum + (Number(t.amountInr) || 0), 0);
+  await Promise.all([
+    writeAdminAuditLog(
+      'SETTLE_DRIVER_TIPS_BATCH',
+      'driver_tips',
+      driverId,
+      `Settled ${pending.length} digital tip(s) totaling ₹${totalInr} for ${driverName}.`,
+    ),
+    createBookingNotification(
+      driverId,
+      pending[0]!.bookingId,
+      `Tips Settled · ₹${totalInr}`,
+      `${pending.length} digital appreciation tip(s) totaling ₹${totalInr} have been marked settled.`,
+      {
+        category: 'payment',
+        dedupeKey: `tip_batch_settled_${driverId}_${pending.map((t) => t.bookingId).join('_').slice(0, 80)}`,
+      },
+    ),
+  ]);
+}
+
+
+

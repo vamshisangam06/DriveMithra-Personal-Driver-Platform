@@ -178,17 +178,21 @@ export function WorkspaceShell<T extends string>({
         >
           <div className={`flex items-center gap-2.5 min-w-0 ${collapsed ? 'justify-center' : ''}`}>
             <span
-              className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#12A89D]/20 border border-[#12A89D]/40 text-[#5EEAD4] text-xs font-extrabold tracking-tight shrink-0"
+              style={{ fontFamily: 'var(--font-editorial)' }}
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#C5A46D]/15 border border-[#C5A46D]/45 text-[#E8D2A4] text-sm font-semibold tracking-tight shrink-0"
               title={collapsed ? `DriveMithra · ${workspaceSubtitle}` : undefined}
             >
               DM
             </span>
             {!collapsed ? (
               <div className="min-w-0">
-                <p className="text-sm font-bold tracking-tight font-display text-white whitespace-nowrap truncate">
+                <p
+                  style={{ fontFamily: 'var(--font-editorial)' }}
+                  className="text-[15px] font-semibold tracking-tight text-white whitespace-nowrap truncate leading-tight"
+                >
                   DriveMithra
                 </p>
-                <p className="text-[11px] text-slate-300/90 whitespace-nowrap truncate">
+                <p className="text-[11px] text-[#C5A46D]/90 whitespace-nowrap truncate tracking-[0.02em]">
                   {workspaceSubtitle}
                 </p>
               </div>
@@ -330,12 +334,12 @@ export function WorkspaceShell<T extends string>({
                       aria-current={active ? 'page' : undefined}
                       aria-label={collapsed ? item.label : undefined}
                       title={collapsed ? item.label : undefined}
-                      className={`w-full flex items-center h-10 rounded-lg text-sm font-medium whitespace-nowrap transition-colors cursor-pointer relative ${
+                      className={`w-full flex items-center h-10 rounded-lg text-sm font-medium whitespace-nowrap transition-all duration-150 cursor-pointer relative focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#C5A46D] ${
                         collapsed ? 'justify-center px-0' : 'justify-between gap-2 px-3'
                       } ${
                         active
-                          ? 'bg-[#12A89D] text-white'
-                          : 'text-slate-300 hover:text-white hover:bg-white/10'
+                          ? 'bg-[#12A89D] text-white shadow-sm'
+                          : 'text-slate-300 hover:text-white hover:bg-white/8'
                       }`}
                     >
                       <span className={`flex items-center min-w-0 ${collapsed ? '' : 'gap-2.5'}`}>
@@ -437,10 +441,10 @@ export function WorkspaceShell<T extends string>({
   );
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA] text-[#172B43] flex">
+    <div className="min-h-screen bg-[#F6F4EF] text-[#172B43] flex">
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 bg-[#14243A] text-white z-30 transition-[width] duration-200 ease-in-out ${
+        className={`hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 bg-[#14243A] text-white z-30 border-r border-white/8 transition-[width] duration-200 ease-in-out ${
           sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-64'
         }`}
       >
@@ -467,28 +471,31 @@ export function WorkspaceShell<T extends string>({
           sidebarCollapsed ? 'lg:pl-[72px]' : 'lg:pl-64'
         }`}
       >
-        <header className="sticky top-0 z-20 h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-20 h-16 bg-white/95 backdrop-blur-md border-b border-[#14243A]/10 px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label="Open navigation menu"
-              className="lg:hidden p-2 -ml-2 rounded-lg text-[#68778A] hover:text-[#14243A] hover:bg-slate-100 cursor-pointer"
+              className="lg:hidden p-2 -ml-2 rounded-lg text-[#68778A] hover:text-[#14243A] hover:bg-[#F6F2E9] cursor-pointer"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="min-w-0">
               {breadcrumbs && breadcrumbs.length > 0 ? (
-                <div className="hidden sm:flex items-center gap-1 text-xs text-[#68778A] mb-0.5">
+                <div className="hidden sm:flex items-center gap-1 text-[11px] text-[#68778A] mb-0.5">
                   {breadcrumbs.map((crumb, idx) => (
                     <React.Fragment key={`${crumb}_${idx}`}>
-                      {idx > 0 ? <ChevronRight className="w-3 h-3 text-slate-400 shrink-0" /> : null}
+                      {idx > 0 ? <ChevronRight className="w-3 h-3 text-[#C5A46D] shrink-0" /> : null}
                       <span className="truncate">{crumb}</span>
                     </React.Fragment>
                   ))}
                 </div>
               ) : null}
-              <h1 className="text-base sm:text-lg font-bold text-[#14243A] font-display truncate">
+              <h1
+                style={{ fontFamily: 'var(--font-editorial)' }}
+                className="text-lg sm:text-[21px] font-semibold text-[#14243A] truncate leading-tight"
+              >
                 {pageTitle}
               </h1>
             </div>
@@ -513,7 +520,7 @@ export function WorkspaceShell<T extends string>({
                     value={searchValue ?? ''}
                     onChange={(e) => onSearchChange(e.target.value)}
                     placeholder={searchPlaceholder}
-                    className="w-full h-9 pl-9 pr-3 rounded-lg bg-[#F5F7FA] border border-slate-200 text-xs text-[#172B43] placeholder:text-[#68778A] focus:outline-none focus:ring-2 focus:ring-[#12A89D]"
+                    className="w-full h-9 pl-9 pr-3 rounded-lg bg-[#F6F4EF] border border-[#14243A]/12 text-xs text-[#172B43] placeholder:text-[#68778A] focus:outline-none focus:ring-2 focus:ring-[#12A89D]"
                   />
                 </div>
               </>
@@ -547,7 +554,7 @@ export function WorkspaceShell<T extends string>({
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
                 aria-label={searchPlaceholder}
-                className="w-full h-9 pl-9 pr-9 rounded-lg bg-[#F5F7FA] border border-slate-200 text-xs text-[#172B43] placeholder:text-[#68778A] focus:outline-none focus:ring-2 focus:ring-[#12A89D]"
+                className="w-full h-9 pl-9 pr-9 rounded-lg bg-[#F6F4EF] border border-[#14243A]/12 text-xs text-[#172B43] placeholder:text-[#68778A] focus:outline-none focus:ring-2 focus:ring-[#12A89D]"
               />
               <button
                 type="button"

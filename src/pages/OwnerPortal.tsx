@@ -15,12 +15,14 @@ import {
   adminListBookings,
   adminListDriverEarnings,
   adminListDrivers,
+  adminListDriverTips,
   adminListPayments,
   adminListPayouts,
   adminListReviews,
   adminListUsers,
   downloadBookingsReportCsv,
   downloadDriverPerformanceCsv,
+  downloadFinanceReconciliationCsv,
   downloadPayoutsCsv,
   downloadRevenueReportCsv,
 } from '../services/firestore';
@@ -33,6 +35,7 @@ import type {
   BookingRecord,
   DriverEarningRecord,
   DriverProfile,
+  DriverTipRecord,
   PaymentRecord,
   PayoutRecord,
   PortalWorkspaceId,
@@ -40,6 +43,7 @@ import type {
   UserProfile,
 } from '../types/domain';
 import { formatInr } from '../utils/validation';
+import { computeFinanceReconciliation } from '../utils/financeReconciliation';
 import {
   Button,
   Card,
@@ -51,6 +55,7 @@ import {
   StatusLabel,
 } from '../components/ui/Primitives';
 import { WorkspaceShell, type WorkspaceNavItem } from '../components/workspace/WorkspaceShell';
+import { OwnerFinanceReconciliationPanel } from '../components/owner/OwnerFinanceReconciliationPanel';
 
 type OwnerSection =
   | 'overview'
@@ -99,7 +104,7 @@ function HorizontalBarChart({
                 {row.meta ? <span className="text-[#68778A] font-normal"> · {row.meta}</span> : null}
               </span>
             </div>
-            <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden">
+            <div className="h-2 rounded-full bg-[#F6F4EF] border border-[#14243A]/6 overflow-hidden">
               <div
                 className={`h-full rounded-full ${barColor} animate-bar-grow`}
                 style={{ width: `${pct}%` }}
@@ -110,6 +115,52 @@ function HorizontalBarChart({
       })}
     </div>
   );
+}
+
+type PayoutFilter = 'all' | 'requested' | 'approved' | 'processed' | 'rejected';
+
+function downloadExecutiveSummaryCsv(params: {
+  dateRange: ReportDateRange;
+  grossBookingValueInr: number;
+  capturedRevenueInr: number;
+  platformCommissionInr: number;
+  driverNetEarningsInr: number;
+  payoutsPendingInr: number;
+  payoutsProcessedInr: number;
+  completedBookings: number;
+  completionRatePercent: number;
+  cancellationRatePercent: number;
+  activeDriversCount: number;
+  activeCustomers: number;
+  effectiveTakeRatePercent: string;
+}): void {
+  const rows: [string, string | number][] = [
+    ['Report Period', params.dateRange],
+    ['Generated At (ISO)', new Date().toISOString()],
+    ['Gross Booking Value (INR)', params.grossBookingValueInr],
+    ['Captured Payments (INR)', params.capturedRevenueInr],
+    ['Platform Commission (INR)', params.platformCommissionInr],
+    ['Effective Take Rate (%)', params.effectiveTakeRatePercent],
+    ['Driver Net Earnings Pool (INR)', params.driverNetEarningsInr],
+    ['Pending Driver Payouts (INR)', params.payoutsPendingInr],
+    ['Processed Driver Payouts (INR)', params.payoutsProcessedInr],
+    ['Completed Trips', params.completedBookings],
+    ['Completion Rate (%)', params.completionRatePercent],
+    ['Cancellation Rate (%)', params.cancellationRatePercent],
+    ['Verified Chauffeurs', params.activeDriversCount],
+    ['Active Customers in Period', params.activeCustomers],
+  ];
+  const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+  const csv = ['Metric,Value', ...rows.map(([k, v]) => `${esc(k)},${esc(v)}`)].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `DriveMithra-Executive-Summary-${params.dateRange}-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 export function OwnerPortal() {
@@ -125,6 +176,7 @@ export function OwnerPortal() {
   const canAccessOwner = hasWorkspaceAccess('owner');
   const [section, setSection] = useState<OwnerSection>('overview');
   const [dateRange, setDateRange] = useState<ReportDateRange>('30d');
+  const [payoutFilter, setPayoutFilter] = useState<PayoutFilter>('all');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -137,6 +189,7 @@ export function OwnerPortal() {
   const [drivers, setDrivers] = useState<DriverProfile[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [reviews, setReviews] = useState<ReviewRecord[]>([]);
+  const [driverTips, setDriverTips] = useState<DriverTipRecord[]>([]);
 
   const loadData = useCallback(async (isRefresh = false) => {
     if (!canAccessOwner) return;
@@ -144,7 +197,7 @@ export function OwnerPortal() {
     else setLoading(true);
     setError(null);
     try {
-      const [bData, payData, eData, poData, dData, uData, rData] = await Promise.all([
+      const [bData, payData, eData, poData, dData, uData, rData, tipsData] = await Promise.all([
         adminListBookings(),
         adminListPayments(),
         adminListDriverEarnings(),
@@ -152,6 +205,7 @@ export function OwnerPortal() {
         adminListDrivers(),
         adminListUsers(),
         adminListReviews(),
+        adminListDriverTips().catch(() => []),
       ]);
       setBookings(bData);
       setPayments(payData);
@@ -160,6 +214,7 @@ export function OwnerPortal() {
       setDrivers(dData);
       setUsers(uData);
       setReviews(rData);
+      setDriverTips(tipsData);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load executive analytics.');
     } finally {
@@ -181,6 +236,11 @@ export function OwnerPortal() {
     const ids = new Set(filteredBookings.map((b) => b.bookingId));
     return payments.filter((p) => ids.has(p.bookingId));
   }, [filteredBookings, payments]);
+
+  const filteredTips = useMemo(() => {
+    const ids = new Set(filteredBookings.map((b) => b.bookingId));
+    return driverTips.filter((t) => ids.has(t.bookingId));
+  }, [filteredBookings, driverTips]);
 
   const q = search.trim().toLowerCase();
 
@@ -249,6 +309,34 @@ export function OwnerPortal() {
       .slice(0, 6);
   }, [filteredBookings]);
 
+  const effectiveTakeRate = useMemo(() => {
+    if (report.capturedRevenueInr <= 0) return null;
+    return Math.round((report.platformCommissionInr / report.capturedRevenueInr) * 1000) / 10;
+  }, [report.capturedRevenueInr, report.platformCommissionInr]);
+
+  const averageBookingValue = useMemo(() => {
+    const valid = filteredBookings.filter((b) => !['cancelled', 'expired', 'rejected'].includes(b.bookingStatus));
+    if (valid.length === 0) return 0;
+    return Math.round(report.grossBookingValueInr / valid.length);
+  }, [filteredBookings, report.grossBookingValueInr]);
+
+  const filteredPayoutRows = useMemo(() => {
+    return payouts.filter((p) => {
+      if (payoutFilter !== 'all' && p.payoutStatus !== payoutFilter) return false;
+      if (!q) return true;
+      return (
+        p.driverName.toLowerCase().includes(q) ||
+        p.payoutStatus.toLowerCase().includes(q) ||
+        p.payoutMethod.toLowerCase().includes(q)
+      );
+    });
+  }, [payouts, payoutFilter, q]);
+
+  const filteredPayoutTotal = useMemo(
+    () => filteredPayoutRows.reduce((sum, p) => sum + p.amount, 0),
+    [filteredPayoutRows],
+  );
+
   const navItems: WorkspaceNavItem<OwnerSection>[] = [
     { id: 'overview', label: 'Business Overview', group: 'Executive', icon: TrendingUp },
     { id: 'revenue', label: 'Revenue & Profitability', group: 'Executive', icon: IndianRupee },
@@ -263,7 +351,7 @@ export function OwnerPortal() {
   const authorizedWorkspaces: Exclude<PortalWorkspaceId, 'onboarding'>[] = allowedWorkspaces;
 
   const dateRangeControl = (
-    <div className="flex items-center gap-1 p-1 bg-[#F5F7FA] border border-slate-200 rounded-lg">
+    <div className="flex items-center gap-0.5 p-1 bg-[#F6F4EF] border border-[#14243A]/10 rounded-lg">
       {([
         { id: 'today', label: 'Today' },
         { id: '7d', label: '7d' },
@@ -276,8 +364,8 @@ export function OwnerPortal() {
           onClick={() => setDateRange(opt.id)}
           className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap transition-colors cursor-pointer ${
             dateRange === opt.id
-              ? 'bg-white text-[#14243A] shadow-sm'
-              : 'text-[#68778A] hover:text-[#172B43]'
+              ? 'bg-[#14243A] text-white shadow-xs'
+              : 'text-[#68778A] hover:text-[#14243A]'
           }`}
         >
           {opt.label}
@@ -327,40 +415,89 @@ export function OwnerPortal() {
             <>
               {section === 'overview' && (
                 <div className="space-y-6">
+                  <div className="rounded-xl bg-[#14243A] text-white p-5 sm:p-6 border border-[#14243A] flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+                    <div className="space-y-2 max-w-xl">
+                      <div className="flex items-center gap-2.5">
+                        <span className="h-px w-8 bg-[#C5A46D]" aria-hidden="true" />
+                        <span className="text-[11px] font-medium tracking-[0.14em] text-[#C5A46D] uppercase">
+                          Executive Snapshot · {dateRange === 'all' ? 'All Time' : dateRange === 'today' ? 'Today' : `Last ${dateRange}`}
+                        </span>
+                      </div>
+                      <h2
+                        style={{ fontFamily: 'var(--font-editorial)' }}
+                        className="text-2xl sm:text-3xl font-medium tracking-tight text-white"
+                      >
+                        {formatInr(report.grossBookingValueInr)}{' '}
+                        <span className="text-base font-normal text-slate-300">gross booking value</span>
+                      </h2>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        Tracked across {filteredBookings.length} booking{filteredBookings.length === 1 ? '' : 's'} with{' '}
+                        {activeDriversCount} verified chauffeur{activeDriversCount === 1 ? '' : 's'} in Hyderabad.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-3 gap-5 sm:gap-8 pt-4 lg:pt-0 border-t lg:border-t-0 border-white/10 shrink-0">
+                      <div>
+                        <p className="text-[11px] text-slate-300">Avg. Booking</p>
+                        <p className="text-lg font-semibold tabular-nums text-[#E8D2A4] mt-0.5">
+                          {averageBookingValue > 0 ? formatInr(averageBookingValue) : '—'}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-slate-300">Take Rate</p>
+                        <p className="text-lg font-semibold tabular-nums text-white mt-0.5">
+                          {effectiveTakeRate !== null ? `${effectiveTakeRate}%` : '—'}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-slate-300">Avg. Rating</p>
+                        <p className="text-lg font-semibold tabular-nums text-white mt-0.5">
+                          {avgRating}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                     <KpiCard
                       label="Gross Booking Value (GBV)"
                       value={formatInr(report.grossBookingValueInr)}
                       subtext="Total booking value (not platform profit)"
-                      tone="default"
+                      tone="gold"
+                      icon={<IndianRupee className="w-4 h-4" />}
                     />
                     <KpiCard
                       label="Platform Commission"
                       value={formatInr(report.platformCommissionInr)}
                       subtext="Captured commission before operating costs"
                       tone="teal"
+                      icon={<TrendingUp className="w-4 h-4" />}
                     />
                     <KpiCard
                       label="Completed Trips"
                       value={report.completedBookings}
                       subtext={`${report.completionRatePercent}% completion · ${report.cancellationRatePercent}% cancelled`}
                       tone="success"
+                      icon={<BarChart3 className="w-4 h-4" />}
                     />
                     <KpiCard
                       label="Pending Payouts"
                       value={formatInr(report.payoutsPendingInr)}
                       subtext={`${activeDriversCount} verified drivers · Avg rating ${avgRating}`}
                       tone={report.payoutsPendingInr > 0 ? 'warning' : 'default'}
+                      icon={<Wallet className="w-4 h-4" />}
                     />
                   </div>
 
-                  <p className="text-xs text-[#68778A] bg-white border border-slate-200 rounded-lg px-4 py-2.5">
+                  <p className="text-xs text-[#68778A] bg-[#F6F2E9]/70 border border-[#C5A46D]/30 rounded-lg px-4 py-2.5">
                     Accounting note: Gross Booking Value reflects total customer fare value, Platform Commission reflects captured platform share, and Driver Net Earnings reflect payable chauffeur share. Net operating profit requires deducting gateway fees, refunds, taxes, and fixed overheads.
                   </p>
 
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <Card className="space-y-4">
-                      <h2 className="text-base font-bold text-[#14243A] font-display">
+                      <h2
+                        style={{ fontFamily: 'var(--font-editorial)' }}
+                        className="text-lg font-medium text-[#14243A]"
+                      >
                         Bookings by Service Type
                       </h2>
                       <HorizontalBarChart
@@ -370,7 +507,10 @@ export function OwnerPortal() {
                       />
                     </Card>
                     <Card className="space-y-4">
-                      <h2 className="text-base font-bold text-[#14243A] font-display">
+                      <h2
+                        style={{ fontFamily: 'var(--font-editorial)' }}
+                        className="text-lg font-medium text-[#14243A]"
+                      >
                         Revenue by Hyderabad Zone
                       </h2>
                       <HorizontalBarChart
@@ -380,7 +520,7 @@ export function OwnerPortal() {
                           meta: `${z.bookings} trips`,
                         }))}
                         formatValue={(v) => formatInr(v)}
-                        barColor="bg-[#12A89D]"
+                        barColor="bg-[#C5A46D]"
                       />
                     </Card>
                   </div>
@@ -395,21 +535,22 @@ export function OwnerPortal() {
                       <strong className="text-[#14243A] uppercase">{dateRange}</strong> ·
                       Excludes cancelled and rejected bookings from GBV.
                     </span>
-                    <span className="tabular-nums font-semibold text-[#12A89D]">
+                    <span className="tabular-nums font-semibold text-[#8C6A30]">
                       Effective take rate:{' '}
-                      {report.capturedRevenueInr > 0
-                        ? `${Math.round((report.platformCommissionInr / report.capturedRevenueInr) * 1000) / 10}%`
-                        : '—'}
+                      {effectiveTakeRate !== null ? `${effectiveTakeRate}%` : '—'}
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                    <KpiCard label="Gross Booking Value" value={formatInr(report.grossBookingValueInr)} subtext="Excludes cancelled/rejected" />
+                    <KpiCard label="Gross Booking Value" value={formatInr(report.grossBookingValueInr)} subtext="Excludes cancelled/rejected" tone="gold" />
                     <KpiCard label="Captured Payments" value={formatInr(report.capturedRevenueInr)} subtext="Settled via Razorpay" tone="teal" />
                     <KpiCard label="Platform Commission" value={formatInr(report.platformCommissionInr)} subtext="Gross share before costs" tone="success" />
                     <KpiCard label="Driver Net Earnings" value={formatInr(report.driverNetEarningsInr)} subtext="Payable chauffeur pool" />
                   </div>
                   <Card className="space-y-4">
-                    <h2 className="text-base font-bold text-[#14243A] font-display">
+                    <h2
+                      style={{ fontFamily: 'var(--font-editorial)' }}
+                      className="text-lg font-medium text-[#14243A]"
+                    >
                       Value Waterfall Reconciliation
                     </h2>
                     <HorizontalBarChart
@@ -423,13 +564,33 @@ export function OwnerPortal() {
                       formatValue={(v) => formatInr(v)}
                     />
                   </Card>
+                  <OwnerFinanceReconciliationPanel
+                    bookings={filteredBookings}
+                    payments={filteredPayments}
+                    earnings={earnings}
+                    payouts={payouts}
+                    tips={filteredTips}
+                    onExportCsv={() => {
+                      const summary = computeFinanceReconciliation({
+                        bookings: filteredBookings,
+                        payments: filteredPayments,
+                        earnings,
+                        payouts,
+                        tips: filteredTips,
+                      });
+                      downloadFinanceReconciliationCsv({
+                        ...summary,
+                        ledgerDiscrepanciesCount: summary.ledgerDiscrepancies.length,
+                      });
+                    }}
+                  />
                 </div>
               )}
 
               {section === 'bookings' && (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   <Card className="space-y-4">
-                    <h2 className="text-base font-bold text-[#14243A] font-display">
+                    <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                       Volume by Booking Category
                     </h2>
                     <HorizontalBarChart
@@ -439,7 +600,7 @@ export function OwnerPortal() {
                     />
                   </Card>
                   <Card className="space-y-4">
-                    <h2 className="text-base font-bold text-[#14243A] font-display">
+                    <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                       Cancellation Reasons
                     </h2>
                     <HorizontalBarChart
@@ -456,10 +617,10 @@ export function OwnerPortal() {
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <KpiCard label="Active Customers" value={customerRetention.activeCustomers} subtext="Placed >= 1 booking in period" />
                     <KpiCard label="First-Time Customers" value={customerRetention.single} subtext="1 booking in window" tone="teal" />
-                    <KpiCard label="Repeat Customers" value={customerRetention.repeat} subtext="2+ bookings in window" tone="success" />
+                    <KpiCard label="Repeat Customers" value={customerRetention.repeat} subtext="2+ bookings in window" tone="gold" />
                   </div>
                   <Card className="space-y-4">
-                    <h2 className="text-base font-bold text-[#14243A] font-display">
+                    <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                       Customer Activity Leaderboard
                     </h2>
                     <DataTable
@@ -491,7 +652,7 @@ export function OwnerPortal() {
 
               {section === 'drivers' && (
                 <Card className="space-y-4">
-                  <h2 className="text-base font-bold text-[#14243A] font-display">
+                  <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                     Driver Performance Scorecard
                   </h2>
                   <DataTable
@@ -534,7 +695,7 @@ export function OwnerPortal() {
               {section === 'areas' && (
                 <div className="space-y-6">
                   <Card className="space-y-4">
-                    <h2 className="text-base font-bold text-[#14243A] font-display">
+                    <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                       Hyderabad Service Area Performance
                     </h2>
                     <HorizontalBarChart
@@ -564,27 +725,46 @@ export function OwnerPortal() {
               )}
 
               {section === 'payouts' && (
-                <div className="space-y-6">
-                  <p className="text-xs text-[#68778A]">
-                    Driver payout totals reflect all-time settlement withdrawal batches across completed trips.
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-[#68778A]">
+                      Driver payout totals reflect all-time settlement withdrawal batches across completed trips.
+                    </p>
+                    <div className="flex items-center gap-1 p-1 bg-white border border-[#14243A]/10 rounded-lg">
+                      {(['all', 'requested', 'approved', 'processed', 'rejected'] as PayoutFilter[]).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setPayoutFilter(st)}
+                          className={`px-2.5 py-1 text-xs font-medium rounded-md capitalize whitespace-nowrap transition-colors cursor-pointer ${
+                            payoutFilter === st
+                              ? 'bg-[#14243A] text-white'
+                              : 'text-[#68778A] hover:text-[#14243A]'
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <KpiCard label="Pending Payouts" value={formatInr(report.payoutsPendingInr)} subtext="Requested or approved settlements" tone="warning" />
                     <KpiCard label="Processed Payouts" value={formatInr(report.payoutsProcessedInr)} subtext="Completed chauffeur disbursements" tone="success" />
+                    <KpiCard
+                      label={`Filtered (${payoutFilter})`}
+                      value={formatInr(filteredPayoutTotal)}
+                      subtext={`${filteredPayoutRows.length} payout record${filteredPayoutRows.length === 1 ? '' : 's'}`}
+                      tone="gold"
+                    />
                   </div>
                   <DataTable
                     rowKey={(p) => p.payoutId}
-                    rows={payouts.filter(
-                      (p) =>
-                        !q ||
-                        p.driverName.toLowerCase().includes(q) ||
-                        p.payoutStatus.toLowerCase().includes(q),
-                    )}
-                    emptyTitle="No payouts yet"
-                    emptyDescription="Driver payout settlements appear here once requested."
+                    rows={filteredPayoutRows}
+                    emptyTitle="No matching payouts"
+                    emptyDescription="Driver payout settlements matching the selected status filter appear here."
                     columns={[
-                      { key: 'driver', header: 'Driver', sortValue: (p) => p.driverName, render: (p) => p.driverName },
-                      { key: 'method', header: 'Method', render: (p) => <span className="uppercase text-xs">{p.payoutMethod.replace('_', ' ')}</span> },
+                      { key: 'driver', header: 'Driver', sortValue: (p) => p.driverName, render: (p) => <span className="font-medium text-[#14243A]">{p.driverName}</span> },
+                      { key: 'method', header: 'Method', render: (p) => <span className="uppercase text-xs text-[#68778A]">{p.payoutMethod.replace('_', ' ')}</span> },
                       {
                         key: 'status',
                         header: 'Status',
@@ -603,47 +783,107 @@ export function OwnerPortal() {
               )}
 
               {section === 'reports' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <Card className="space-y-3">
-                    <h3 className="text-sm font-bold text-[#14243A] font-display">Bookings Report CSV</h3>
-                    <p className="text-xs text-[#68778A]">
-                      Exports {filteredBookings.length} booking records matching the selected date filter ({dateRange}).
-                    </p>
-                    <Button size="sm" onClick={() => downloadBookingsReportCsv(filteredBookings)}>
-                      <Download className="w-4 h-4" />
-                      Download Bookings CSV
-                    </Button>
+                <div className="space-y-6">
+                  <Card className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h2
+                          style={{ fontFamily: 'var(--font-editorial)' }}
+                          className="text-lg font-medium text-[#14243A]"
+                        >
+                          Executive Period Summary
+                        </h2>
+                        <p className="text-xs text-[#68778A]">
+                          Snapshot for period <strong className="text-[#14243A] uppercase">{dateRange}</strong> ready for stakeholder review.
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="accent"
+                        onClick={() =>
+                          downloadExecutiveSummaryCsv({
+                            dateRange,
+                            grossBookingValueInr: report.grossBookingValueInr,
+                            capturedRevenueInr: report.capturedRevenueInr,
+                            platformCommissionInr: report.platformCommissionInr,
+                            driverNetEarningsInr: report.driverNetEarningsInr,
+                            payoutsPendingInr: report.payoutsPendingInr,
+                            payoutsProcessedInr: report.payoutsProcessedInr,
+                            completedBookings: report.completedBookings,
+                            completionRatePercent: report.completionRatePercent,
+                            cancellationRatePercent: report.cancellationRatePercent,
+                            activeDriversCount,
+                            activeCustomers: customerRetention.activeCustomers,
+                            effectiveTakeRatePercent: effectiveTakeRate !== null ? String(effectiveTakeRate) : '0',
+                          })
+                        }
+                      >
+                        <Download className="w-4 h-4" />
+                        Export Summary CSV
+                      </Button>
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-2 border-t border-[#14243A]/8 text-xs">
+                      <div>
+                        <p className="text-[#68778A]">Gross Booking Value</p>
+                        <p className="text-sm font-semibold text-[#14243A] tabular-nums mt-0.5">{formatInr(report.grossBookingValueInr)}</p>
+                      </div>
+                      <div>
+                        <p className="text-[#68778A]">Captured Revenue</p>
+                        <p className="text-sm font-semibold text-[#12A89D] tabular-nums mt-0.5">{formatInr(report.capturedRevenueInr)}</p>
+                      </div>
+                      <div>
+                        <p className="text-[#68778A]">Platform Commission</p>
+                        <p className="text-sm font-semibold text-[#8C6A30] tabular-nums mt-0.5">{formatInr(report.platformCommissionInr)}</p>
+                      </div>
+                      <div>
+                        <p className="text-[#68778A]">Completion Rate</p>
+                        <p className="text-sm font-semibold text-[#16865B] tabular-nums mt-0.5">{report.completionRatePercent}%</p>
+                      </div>
+                    </div>
                   </Card>
-                  <Card className="space-y-3">
-                    <h3 className="text-sm font-bold text-[#14243A] font-display">Revenue & Payments CSV</h3>
-                    <p className="text-xs text-[#68778A]">
-                      Exports {filteredPayments.length} payment ledger entries matching the selected date filter ({dateRange}) with commission and GST breakdowns.
-                    </p>
-                    <Button size="sm" onClick={() => downloadRevenueReportCsv(filteredPayments)}>
-                      <Download className="w-4 h-4" />
-                      Download Revenue CSV
-                    </Button>
-                  </Card>
-                  <Card className="space-y-3">
-                    <h3 className="text-sm font-bold text-[#14243A] font-display">Driver Performance CSV</h3>
-                    <p className="text-xs text-[#68778A]">
-                      Exports {report.driverPerformance.length} chauffeur performance scorecards and ratings.
-                    </p>
-                    <Button size="sm" onClick={() => downloadDriverPerformanceCsv(report.driverPerformance)}>
-                      <Download className="w-4 h-4" />
-                      Download Drivers CSV
-                    </Button>
-                  </Card>
-                  <Card className="space-y-3">
-                    <h3 className="text-sm font-bold text-[#14243A] font-display">Driver Payouts CSV</h3>
-                    <p className="text-xs text-[#68778A]">
-                      Exports {payouts.length} driver payout records for bank/UPI reconciliation.
-                    </p>
-                    <Button size="sm" onClick={() => downloadPayoutsCsv(payouts)}>
-                      <Download className="w-4 h-4" />
-                      Download Payouts CSV
-                    </Button>
-                  </Card>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <Card className="space-y-3">
+                      <h3 className="text-sm font-bold text-[#14243A] font-display">Bookings Report CSV</h3>
+                      <p className="text-xs text-[#68778A]">
+                        Exports {filteredBookings.length} booking records matching the selected date filter ({dateRange}).
+                      </p>
+                      <Button size="sm" onClick={() => downloadBookingsReportCsv(filteredBookings)}>
+                        <Download className="w-4 h-4" />
+                        Download Bookings CSV
+                      </Button>
+                    </Card>
+                    <Card className="space-y-3">
+                      <h3 className="text-sm font-bold text-[#14243A] font-display">Revenue &amp; Payments CSV</h3>
+                      <p className="text-xs text-[#68778A]">
+                        Exports {filteredPayments.length} payment ledger entries matching the selected date filter ({dateRange}) with commission and GST breakdowns.
+                      </p>
+                      <Button size="sm" onClick={() => downloadRevenueReportCsv(filteredPayments)}>
+                        <Download className="w-4 h-4" />
+                        Download Revenue CSV
+                      </Button>
+                    </Card>
+                    <Card className="space-y-3">
+                      <h3 className="text-sm font-bold text-[#14243A] font-display">Driver Performance CSV</h3>
+                      <p className="text-xs text-[#68778A]">
+                        Exports {report.driverPerformance.length} chauffeur performance scorecards and ratings.
+                      </p>
+                      <Button size="sm" onClick={() => downloadDriverPerformanceCsv(report.driverPerformance)}>
+                        <Download className="w-4 h-4" />
+                        Download Drivers CSV
+                      </Button>
+                    </Card>
+                    <Card className="space-y-3">
+                      <h3 className="text-sm font-bold text-[#14243A] font-display">Driver Payouts CSV</h3>
+                      <p className="text-xs text-[#68778A]">
+                        Exports {filteredPayoutRows.length} driver payout records ({payoutFilter}) for bank/UPI reconciliation.
+                      </p>
+                      <Button size="sm" onClick={() => downloadPayoutsCsv(filteredPayoutRows)}>
+                        <Download className="w-4 h-4" />
+                        Download Payouts CSV
+                      </Button>
+                    </Card>
+                  </div>
                 </div>
               )}
             </>

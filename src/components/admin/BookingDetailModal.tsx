@@ -237,7 +237,7 @@ export function BookingDetailModal({
         {/* Tab Bodies */}
         {activeTab === 'overview' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-            <div className="p-4 rounded-lg bg-[#F5F7FA] border border-slate-200 space-y-2">
+            <div className="p-4 rounded-lg bg-[#F6F4EF] border border-[#14243A]/10 space-y-2">
               <p className="text-xs font-semibold text-[#68778A]">Booking Info</p>
               <p className="font-mono font-bold text-[#14243A]">{booking.bookingReference}</p>
               <p className="text-xs text-[#172B43] capitalize">
@@ -251,7 +251,7 @@ export function BookingDetailModal({
               ) : null}
             </div>
 
-            <div className="p-4 rounded-lg bg-[#F5F7FA] border border-slate-200 space-y-2">
+            <div className="p-4 rounded-lg bg-[#F6F4EF] border border-[#14243A]/10 space-y-2">
               <p className="text-xs font-semibold text-[#68778A]">Fare Summary</p>
               <p className="text-xl font-bold text-[#14243A] tabular-nums">
                 {formatInr(booking.finalFare ?? booking.estimatedFare)}
@@ -281,7 +281,7 @@ export function BookingDetailModal({
         )}
 
         {activeTab === 'customer' && (
-          <div className="p-4 rounded-lg bg-[#F5F7FA] border border-slate-200 space-y-2 text-sm">
+          <div className="p-4 rounded-lg bg-[#F6F4EF] border border-[#14243A]/10 space-y-2 text-sm">
             <p className="text-xs font-semibold text-[#68778A]">Customer Account</p>
             <p className="text-base font-bold text-[#14243A]">
               {customer?.fullName || 'Registered Customer'}
@@ -303,7 +303,7 @@ export function BookingDetailModal({
         {activeTab === 'driver' && (
           <div className="space-y-4">
             {booking.assignedDriverId ? (
-              <div className="p-4 rounded-lg bg-[#F5F7FA] border border-slate-200 space-y-2 text-sm">
+              <div className="p-4 rounded-lg bg-[#F6F4EF] border border-[#14243A]/10 space-y-2 text-sm">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-base font-bold text-[#14243A]">
                     {driver?.fullName || booking.assignedDriverName || 'Assigned Chauffeur'}
@@ -412,7 +412,7 @@ export function BookingDetailModal({
               bookingPayments.map((p) => (
                 <div
                   key={p.paymentId}
-                  className="p-4 rounded-lg border border-slate-200 bg-[#F5F7FA] space-y-2 text-xs"
+                  className="p-4 rounded-lg border border-[#14243A]/10 bg-[#F6F4EF] space-y-2 text-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono font-semibold text-[#14243A]">{p.gatewayOrderId}</span>
@@ -457,7 +457,7 @@ export function BookingDetailModal({
               bookingRefunds.map((r) => (
                 <div
                   key={r.refundId}
-                  className="p-4 rounded-lg border border-slate-200 bg-[#F5F7FA] flex items-center justify-between gap-3 text-xs"
+                  className="p-4 rounded-lg border border-[#14243A]/10 bg-[#F6F4EF] flex items-center justify-between gap-3 text-xs"
                 >
                   <div>
                     <p className="font-semibold text-[#14243A]">{formatInr(r.amount)} · {r.reason}</p>
@@ -497,7 +497,7 @@ export function BookingDetailModal({
                 {bookingTickets.map((t) => (
                   <div
                     key={t.ticketId}
-                    className="p-3.5 rounded-lg border border-slate-200 bg-[#F5F7FA] text-xs space-y-1"
+                    className="p-3.5 rounded-lg border border-[#14243A]/10 bg-[#F6F4EF] text-xs space-y-1"
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-[#14243A]">{t.subject}</span>

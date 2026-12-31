@@ -17,12 +17,11 @@ interface VerifiedTripShareSnapshot {
   bookingReference: string;
   city: string;
   vehicleSummary: string;
-  driverName: string;
-  pickupAddress: string;
-  destinationAddress?: string;
+  driverFirstName: string;
+  pickupArea: string;
+  destinationArea?: string;
   bookingStatus: string;
   etaMinutes?: number;
-  sharedByName?: string;
   issuedAtMs: number;
   expMs: number;
 }
@@ -64,18 +63,21 @@ function SharedTripView({ token, onExit }: { token: string; onExit: () => void }
   }, [token]);
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 sm:p-6">
+    <div className="min-h-screen bg-[#F6F4EF] flex flex-col items-center justify-center p-4 sm:p-6">
       <div className="max-w-lg w-full space-y-4">
         <div className="text-center">
-          <p className="text-xl font-bold text-[#14243A] font-display">
+          <p
+            style={{ fontFamily: 'var(--font-editorial)' }}
+            className="text-2xl font-medium text-[#14243A]"
+          >
             DriveMithra Safe Ride Share
           </p>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Your Car. Your Driver. Your Mithra. · Hyderabad
+          <p className="text-xs text-slate-600 mt-0.5">
+            Read-only trip status link · Hyderabad
           </p>
         </div>
 
-        <Card className="space-y-4">
+        <Card className="space-y-4 border-[#C5A46D]/25">
           {loading ? (
             <LoadingSkeleton rows={4} />
           ) : error || !snapshot ? (
@@ -106,12 +108,9 @@ function SharedTripView({ token, onExit }: { token: string; onExit: () => void }
                 />
               </div>
 
-              {snapshot.sharedByName ? (
-                <p className="text-xs text-slate-600">
-                  Shared by <span className="font-semibold text-slate-900">{snapshot.sharedByName}</span>{' '}
-                  for family safety tracking.
-                </p>
-              ) : null}
+              <div className="rounded-xl bg-[#F6F4EF] border border-[#C5A46D]/25 px-3 py-2 text-[11px] text-[#14243A]/80">
+                Privacy-protected read-only view: phone numbers, email addresses, OTP codes, and exact street addresses are never shared on this link.
+              </div>
 
               <div className="space-y-3 text-sm">
                 <div className="flex items-start gap-2.5">
@@ -125,8 +124,8 @@ function SharedTripView({ token, onExit }: { token: string; onExit: () => void }
                 <div className="flex items-start gap-2.5">
                   <ShieldCheck className="w-4 h-4 text-[#12A89D] shrink-0 mt-0.5" />
                   <div>
-                    <p className="text-xs text-slate-500">Verified Chauffeur</p>
-                    <p className="font-medium text-slate-900">{snapshot.driverName}</p>
+                    <p className="text-xs text-slate-500">Assigned Verified Chauffeur</p>
+                    <p className="font-medium text-slate-900">{snapshot.driverFirstName}</p>
                   </div>
                 </div>
 
@@ -134,13 +133,13 @@ function SharedTripView({ token, onExit }: { token: string; onExit: () => void }
                   <MapPin className="w-4 h-4 text-[#12A89D] shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <div>
-                      <p className="text-xs text-slate-500">Pickup ({snapshot.city})</p>
-                      <p className="text-slate-800">{snapshot.pickupAddress}</p>
+                      <p className="text-xs text-slate-500">Pickup Area ({snapshot.city})</p>
+                      <p className="text-slate-800">{snapshot.pickupArea}</p>
                     </div>
-                    {snapshot.destinationAddress ? (
+                    {snapshot.destinationArea ? (
                       <div>
-                        <p className="text-xs text-slate-500">Destination</p>
-                        <p className="text-slate-800">{snapshot.destinationAddress}</p>
+                        <p className="text-xs text-slate-500">Destination Area</p>
+                        <p className="text-slate-800">{snapshot.destinationArea}</p>
                       </div>
                     ) : null}
                   </div>
@@ -149,7 +148,7 @@ function SharedTripView({ token, onExit }: { token: string; onExit: () => void }
                 {typeof snapshot.etaMinutes === 'number' ? (
                   <div className="flex items-center gap-2 text-xs text-[#12A89D] font-medium tabular-nums">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>Last reported pickup ETA: {snapshot.etaMinutes} min(s)</span>
+                    <span>Estimated pickup ETA: {snapshot.etaMinutes} min(s)</span>
                   </div>
                 ) : null}
               </div>
@@ -168,9 +167,9 @@ function SharedTripView({ token, onExit }: { token: string; onExit: () => void }
                 </a>
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs text-slate-500">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-500">
                 <span className="tabular-nums">
-                  Link valid until {new Date(snapshot.expMs).toLocaleString()}
+                  Link expires {new Date(snapshot.expMs).toLocaleString()}
                 </span>
                 <Button size="sm" variant="secondary" onClick={onExit}>
                   DriveMithra Home

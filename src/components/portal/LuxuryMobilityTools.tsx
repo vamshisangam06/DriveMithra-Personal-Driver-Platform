@@ -374,9 +374,10 @@ export function LuxuryFareEstimator({
         bookingType,
         durationHours,
         pickupHour24: isNightSlot ? 23 : 10,
+        pickupZone: selectedZone,
         ruleOverride: liveRules[bookingType],
       }),
-    [bookingType, durationHours, isNightSlot, liveRules],
+    [bookingType, durationHours, isNightSlot, selectedZone, liveRules],
   );
 
   return (
@@ -605,6 +606,15 @@ export function LuxuryFareEstimator({
                   <dt>Night surcharge (10PM–6AM)</dt>
                   <dd className="font-semibold tabular-nums">₹{estimate.nightSurchargeInr}</dd>
                 </div>
+                {(estimate.surgeSurchargeInr ?? 0) > 0 ? (
+                  <div className="flex justify-between text-[#E8D2A4]">
+                    <dt>
+                      Peak / Zone Surge ({estimate.surgeMultiplier?.toFixed(2)}×
+                      {estimate.surgeZoneLabel ? ` · ${estimate.surgeZoneLabel}` : ''})
+                    </dt>
+                    <dd className="font-semibold tabular-nums">₹{estimate.surgeSurchargeInr}</dd>
+                  </div>
+                ) : null}
                 <div className="flex justify-between text-slate-200">
                   <dt>Platform fee ({rule.platformFeePercent}%)</dt>
                   <dd className="font-semibold tabular-nums">₹{estimate.platformFeeInr}</dd>

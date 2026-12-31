@@ -98,8 +98,9 @@ export function InteractiveFareEstimator({
         bookingType,
         durationHours,
         pickupHour24: isNightSlot ? 23 : 10,
+        pickupZone: selectedZone,
       }),
-    [bookingType, durationHours, isNightSlot],
+    [bookingType, durationHours, isNightSlot, selectedZone],
   );
 
   const handlePackageSelect = (pkg: (typeof PACKAGE_OPTIONS)[number]) => {
@@ -120,8 +121,14 @@ export function InteractiveFareEstimator({
               Zone: <span className="font-medium text-slate-800">{selectedZone}</span> · Adjust package, car & hours to preview exact INR pricing
             </p>
           </div>
-          <span className="text-xs font-medium text-[#12A89D] whitespace-nowrap">
-            Zero Surge Pricing
+          <span
+            className={`text-xs font-medium whitespace-nowrap ${
+              (estimate.surgeMultiplier ?? 1) > 1 ? 'text-[#B57A16]' : 'text-[#12A89D]'
+            }`}
+          >
+            {(estimate.surgeMultiplier ?? 1) > 1
+              ? `Dynamic Demand ${estimate.surgeMultiplier?.toFixed(2)}×`
+              : 'Standard Rate (1.00×)'}
           </span>
         </div>
 
@@ -323,6 +330,15 @@ export function InteractiveFareEstimator({
                 {estimate.nightSurchargeInr > 0 ? `₹${estimate.nightSurchargeInr}` : '₹0'}
               </dd>
             </div>
+            {(estimate.surgeSurchargeInr ?? 0) > 0 ? (
+              <div className="flex items-center justify-between text-[#E8D2A4]">
+                <dt>
+                  Peak / Zone Surge ({estimate.surgeMultiplier?.toFixed(2)}×
+                  {estimate.surgeZoneLabel ? ` · ${estimate.surgeZoneLabel}` : ''})
+                </dt>
+                <dd className="font-semibold tabular-nums">₹{estimate.surgeSurchargeInr}</dd>
+              </div>
+            ) : null}
             <div className="flex items-center justify-between text-slate-200">
               <dt>Platform dispatch & safety fee ({rule.platformFeePercent}%)</dt>
               <dd className="font-semibold tabular-nums">₹{estimate.platformFeeInr}</dd>

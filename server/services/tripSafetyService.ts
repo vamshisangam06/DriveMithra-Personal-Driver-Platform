@@ -81,6 +81,106 @@ export interface VerifyOtpResult {
   remainingAttempts?: number;
 }
 
+interface ServerOtpState {
+  ownerUid: string;
+  challengeSignature: string;
+  expiresAtMs: number;
+  attempts: number;
+  used: boolean;
+}
+
+const serverOtpRegistry = new Map<string, ServerOtpState>();
+const MAX_OTP_REGISTRY_ENTRIES = 5000;
+
+function pruneServerOtpRegistry(nowMs = Date.now()): void {
+  for (const [key, state] of serverOtpRegistry.entries()) {
+    if (nowMs > state.expiresAtMs + 60_000) {
+      serverOtpRegistry.delete(key);
+    }
+  }
+  if (serverOtpRegistry.size > MAX_OTP_REGISTRY_ENTRIES) {
+    const overflow = serverOtpRegistry.size - MAX_OTP_REGISTRY_ENTRIES;
+    let removed = 0;
+    for (const key of serverOtpRegistry.keys()) {
+      serverOtpRegistry.delete(key);
+      removed += 1;
+      if (removed >= overflow) break;
+    }
+  }
+}
+
+export function registerServerOtpChallenge(
+  bookingId: string,
+  ownerUid: string,
+  challenge: GeneratedOtpChallenge,
+  nowMs = Date.now(),
+): void {
+  pruneServerOtpRegistry(nowMs);
+  serverOtpRegistry.set(bookingId, {
+    ownerUid,
+    challengeSignature: challenge.otpChallengeSignature,
+    expiresAtMs: challenge.otpExpiresAtMs,
+    attempts: 0,
+    used: false,
+  });
+}
+
+export function clearServerOtpRegistryForTests(): void {
+  serverOtpRegistry.clear();
+}
+
+export function verifyTripOtpChallengeWithRegistry(
+  input: VerifyOtpInput,
+  overrideSecret?: string,
+  nowMs = Date.now(),
+): VerifyOtpResult {
+  const tracked = serverOtpRegistry.get(input.bookingId);
+  if (tracked) {
+    if (tracked.used) {
+      return {
+        verified: false,
+        reason: 'This Pickup OTP has already been used to start the trip.',
+        lockIncrement: false,
+      };
+    }
+    if (tracked.attempts >= MAX_PICKUP_OTP_ATTEMPTS) {
+      return {
+        verified: false,
+        reason: 'Maximum OTP attempts reached. Customer must regenerate a new Pickup OTP.',
+        lockIncrement: false,
+        remainingAttempts: 0,
+      };
+    }
+    if (tracked.challengeSignature !== input.otpChallengeSignature) {
+      return {
+        verified: false,
+        reason: 'This OTP challenge has been superseded by a newer OTP.',
+        lockIncrement: false,
+      };
+    }
+  }
+
+  const effectiveAttempts = tracked ? Math.max(input.otpAttempts, tracked.attempts) : input.otpAttempts;
+  const result = verifyTripOtpChallenge(
+    {
+      ...input,
+      otpAttempts: effectiveAttempts,
+      otpVerified: Boolean(input.otpVerified || tracked?.used),
+    },
+    overrideSecret,
+    nowMs,
+  );
+
+  if (tracked) {
+    if (result.verified) {
+      tracked.used = true;
+    } else if (result.lockIncrement) {
+      tracked.attempts = effectiveAttempts + 1;
+    }
+  }
+  return result;
+}
+
 export function verifyTripOtpChallenge(
   input: VerifyOtpInput,
   overrideSecret?: string,
@@ -205,7 +305,10 @@ export function calculateTripCompletionFare(input: TripCompletionInput): TripCom
   });
 
   const rideSubtotalInr =
-    breakdown.baseFareInr + breakdown.extraHoursChargeInr + breakdown.nightSurchargeInr;
+    breakdown.baseFareInr +
+    breakdown.extraHoursChargeInr +
+    breakdown.nightSurchargeInr +
+    (breakdown.surgeSurchargeInr ?? 0);
 
   return {
     actualDurationMinutes,
@@ -225,33 +328,73 @@ export interface SafeTripSharePayload {
   bookingReference: string;
   city: string;
   vehicleSummary: string;
-  driverName: string;
-  pickupAddress: string;
-  destinationAddress?: string;
+  driverFirstName: string;
+  pickupArea: string;
+  destinationArea?: string;
   bookingStatus: string;
   etaMinutes?: number;
-  sharedByName?: string;
   issuedAtMs: number;
   expMs: number;
 }
 
+export interface CreateTripShareInput {
+  bookingId: string;
+  bookingReference: string;
+  city: string;
+  vehicleSummary: string;
+  driverName?: string;
+  driverFirstName?: string;
+  pickupArea?: string;
+  pickupAddress?: string;
+  destinationArea?: string;
+  destinationAddress?: string;
+  bookingStatus: string;
+  etaMinutes?: number;
+}
+
+function toFirstName(raw?: string): string {
+  const first = (raw || '').trim().split(/\s+/)[0] || '';
+  return first.slice(0, 40) || 'Chauffeur';
+}
+
+function toSafeZone(explicitArea?: string, rawAddress?: string, fallback = 'Hyderabad'): string {
+  const cleanArea = (explicitArea || '').trim();
+  if (cleanArea) return cleanArea.slice(0, 64);
+  const cleaned = (rawAddress || '').trim();
+  if (!cleaned) return fallback;
+  const parts = cleaned
+    .split(',')
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0 && !/^\d{6}$/.test(p));
+  if (parts.length >= 2) {
+    return parts[parts.length - 1]!.slice(0, 64);
+  }
+  const stripped = cleaned
+    .replace(/\b(plot|flat|house|road|rd|no|tower|block|floor)\b\.?\s*[a-z0-9/-]*/gi, '')
+    .replace(/\d+/g, '')
+    .trim();
+  return stripped.length >= 3 ? stripped.slice(0, 48) : fallback;
+}
+
 export function createTripShareToken(
-  payload: Omit<SafeTripSharePayload, 'issuedAtMs' | 'expMs'>,
+  payload: CreateTripShareInput,
   overrideSecret?: string,
   nowMs = Date.now(),
 ): { token: string; payload: SafeTripSharePayload } {
   const secret = getSigningSecret(overrideSecret);
+  const city = payload.city || 'Hyderabad';
   const fullPayload: SafeTripSharePayload = {
     bookingId: payload.bookingId,
     bookingReference: payload.bookingReference,
-    city: payload.city,
+    city,
     vehicleSummary: payload.vehicleSummary,
-    driverName: payload.driverName,
-    pickupAddress: payload.pickupAddress,
-    ...(payload.destinationAddress ? { destinationAddress: payload.destinationAddress } : {}),
+    driverFirstName: toFirstName(payload.driverFirstName || payload.driverName),
+    pickupArea: toSafeZone(payload.pickupArea, payload.pickupAddress, city),
+    ...(payload.destinationArea || payload.destinationAddress
+      ? { destinationArea: toSafeZone(payload.destinationArea, payload.destinationAddress, city) }
+      : {}),
     bookingStatus: payload.bookingStatus,
     ...(payload.etaMinutes !== undefined ? { etaMinutes: payload.etaMinutes } : {}),
-    ...(payload.sharedByName ? { sharedByName: payload.sharedByName } : {}),
     issuedAtMs: nowMs,
     expMs: nowMs + TRIP_SHARE_TTL_MS,
   };
@@ -288,14 +431,46 @@ export function verifyTripShareToken(
   }
 
   try {
-    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SafeTripSharePayload;
-    if (!parsed.bookingId || !parsed.bookingReference || !parsed.expMs) {
+    const raw = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as Record<string, unknown>;
+    if (typeof raw.bookingId !== 'string' || typeof raw.bookingReference !== 'string' || typeof raw.expMs !== 'number') {
       return { valid: false, reason: 'Incomplete trip share payload.' };
     }
-    if (nowMs > parsed.expMs) {
+    if (nowMs > raw.expMs) {
       return { valid: false, reason: 'This trip share link has expired (valid for 24 hours).' };
     }
-    return { valid: true, payload: parsed };
+    const city = typeof raw.city === 'string' && raw.city.trim() ? raw.city.trim() : 'Hyderabad';
+    const sanitized: SafeTripSharePayload = {
+      bookingId: raw.bookingId,
+      bookingReference: raw.bookingReference,
+      city,
+      vehicleSummary: typeof raw.vehicleSummary === 'string' ? raw.vehicleSummary : 'Personal Vehicle',
+      driverFirstName: toFirstName(
+        typeof raw.driverFirstName === 'string'
+          ? raw.driverFirstName
+          : typeof raw.driverName === 'string'
+            ? raw.driverName
+            : undefined,
+      ),
+      pickupArea: toSafeZone(
+        typeof raw.pickupArea === 'string' ? raw.pickupArea : undefined,
+        typeof raw.pickupAddress === 'string' ? raw.pickupAddress : undefined,
+        city,
+      ),
+      ...(typeof raw.destinationArea === 'string' || typeof raw.destinationAddress === 'string'
+        ? {
+            destinationArea: toSafeZone(
+              typeof raw.destinationArea === 'string' ? raw.destinationArea : undefined,
+              typeof raw.destinationAddress === 'string' ? raw.destinationAddress : undefined,
+              city,
+            ),
+          }
+        : {}),
+      bookingStatus: typeof raw.bookingStatus === 'string' ? raw.bookingStatus : 'active',
+      ...(typeof raw.etaMinutes === 'number' ? { etaMinutes: raw.etaMinutes } : {}),
+      issuedAtMs: typeof raw.issuedAtMs === 'number' ? raw.issuedAtMs : raw.expMs - TRIP_SHARE_TTL_MS,
+      expMs: raw.expMs,
+    };
+    return { valid: true, payload: sanitized };
   } catch {
     return { valid: false, reason: 'Unable to decode trip share payload.' };
   }

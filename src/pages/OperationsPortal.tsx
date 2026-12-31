@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import {
   adminListBookings,
+  adminListContactInquiries,
   adminListDrivers,
   adminListEmergencyIncidents,
   adminListPayments,
@@ -23,11 +24,14 @@ import {
   adminListUsers,
   adminManualAssignDriver,
   adminResolveSupportTicket,
+  adminUpdateContactInquiryStatus,
   adminUpdateEmergencyIncident,
   subscribeDriverLocation,
 } from '../services/firestore';
 import type {
   BookingRecord,
+  ContactInquiryRecord,
+  ContactInquiryStatus,
   DriverLocationRecord,
   DriverProfile,
   EmergencyIncidentRecord,
@@ -127,6 +131,7 @@ export function OperationsPortal() {
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [refunds, setRefunds] = useState<RefundRecord[]>([]);
   const [tickets, setTickets] = useState<SupportTicketRecord[]>([]);
+  const [inquiries, setInquiries] = useState<ContactInquiryRecord[]>([]);
   const [incidents, setIncidents] = useState<EmergencyIncidentRecord[]>([]);
   const [inspectBooking, setInspectBooking] = useState<BookingRecord | null>(null);
 
@@ -146,6 +151,12 @@ export function OperationsPortal() {
   const [ticketNote, setTicketNote] = useState('');
   const [savingTicket, setSavingTicket] = useState(false);
 
+  // Public Contact Enquiry Modal
+  const [inquiryTarget, setInquiryTarget] = useState<ContactInquiryRecord | null>(null);
+  const [inquiryStatus, setInquiryStatus] = useState<ContactInquiryStatus>('in_review');
+  const [inquiryNote, setInquiryNote] = useState('');
+  const [savingInquiry, setSavingInquiry] = useState(false);
+
   // Incident Action Modal
   const [incidentTarget, setIncidentTarget] = useState<EmergencyIncidentRecord | null>(null);
   const [incidentStatus, setIncidentStatus] = useState<EmergencyStatus>('acknowledged');
@@ -161,7 +172,7 @@ export function OperationsPortal() {
     else setLoading(true);
     setError(null);
     try {
-      const [bData, dData, uData, pData, rData, tData, iData] = await Promise.all([
+      const [bData, dData, uData, pData, rData, tData, iData, cData] = await Promise.all([
         adminListBookings(),
         adminListDrivers(),
         adminListUsers(),
@@ -169,6 +180,7 @@ export function OperationsPortal() {
         adminListRefunds(),
         adminListSupportTickets(),
         adminListEmergencyIncidents(),
+        canSupport ? adminListContactInquiries() : Promise.resolve([] as ContactInquiryRecord[]),
       ]);
       setBookings(bData);
       setDrivers(dData);
@@ -177,6 +189,7 @@ export function OperationsPortal() {
       setRefunds(rData);
       setTickets(tData);
       setIncidents(iData);
+      setInquiries(cData);
       setNowMs(Date.now());
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load operations workspace data.');
@@ -184,7 +197,7 @@ export function OperationsPortal() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [canAccessOperations]);
+  }, [canAccessOperations, canSupport]);
 
   useEffect(() => {
     void loadData(false);
@@ -331,6 +344,27 @@ export function OperationsPortal() {
     }
   };
 
+  const handleSaveInquiry = async () => {
+    if (!canSupport) {
+      setError('Your staff role does not have support escalation permission.');
+      return;
+    }
+    if (!inquiryTarget) return;
+    setSavingInquiry(true);
+    setError(null);
+    try {
+      await adminUpdateContactInquiryStatus(inquiryTarget.inquiryId, inquiryStatus, inquiryNote);
+      setNotice(`Enquiry ${inquiryTarget.ticketRef} updated to ${inquiryStatus.replace('_', ' ')}.`);
+      setInquiryTarget(null);
+      setInquiryNote('');
+      await loadData(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update public enquiry.');
+    } finally {
+      setSavingInquiry(false);
+    }
+  };
+
   const handleSaveIncident = async () => {
     if (!canSafety) {
       setError('Your staff role does not have safety incident response permission.');
@@ -415,6 +449,46 @@ export function OperationsPortal() {
             <>
               {section === 'overview' && (
                 <div className="space-y-6">
+                  <div className="rounded-xl bg-[#14243A] text-white p-5 sm:p-6 border border-[#14243A] flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+                    <div className="space-y-2 max-w-xl">
+                      <div className="flex items-center gap-2.5">
+                        <span className="h-px w-8 bg-[#C5A46D]" aria-hidden="true" />
+                        <span className="text-[11px] font-medium tracking-[0.14em] text-[#C5A46D] uppercase">
+                          Dispatch Command · Hyderabad
+                        </span>
+                      </div>
+                      <h2
+                        style={{ fontFamily: 'var(--font-editorial)' }}
+                        className="text-2xl sm:text-3xl font-medium tracking-tight text-white"
+                      >
+                        {activeBookings.length}{' '}
+                        <span className="text-base font-normal text-slate-300">
+                          active trip{activeBookings.length === 1 ? '' : 's'}
+                        </span>
+                      </h2>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        {onlineDrivers.length} of {verifiedDrivers.length} verified chauffeurs online
+                        {canSupport
+                          ? ` · ${inquiries.filter((inq) => inq.status !== 'resolved').length} open website enquir${inquiries.filter((inq) => inq.status !== 'resolved').length === 1 ? 'y' : 'ies'}`
+                          : ''}
+                        .
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      <Button variant="accent" size="sm" onClick={() => setSection('live_trips')}>
+                        <Radio className="w-3.5 h-3.5" />
+                        Live Trips Map
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setSection(openIncidents.length > 0 ? 'safety' : 'assignment')}
+                      >
+                        {openIncidents.length > 0 ? `Safety Desk (${openIncidents.length})` : 'Assignment Board'}
+                      </Button>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                     <KpiCard
                       label="Active Trips"
@@ -434,13 +508,17 @@ export function OperationsPortal() {
                       label="Online Verified Drivers"
                       value={onlineDrivers.length}
                       subtext={`Out of ${verifiedDrivers.length} verified chauffeurs`}
-                      tone="success"
+                      tone="gold"
                       icon={<BadgeCheck className="w-4 h-4" />}
                     />
                     <KpiCard
                       label="Open Safety / SOS"
                       value={openIncidents.length}
-                      subtext={`${openTickets.length} open support tickets`}
+                      subtext={
+                        canSupport
+                          ? `${openTickets.length} ticket${openTickets.length === 1 ? '' : 's'} · ${inquiries.filter((i) => i.status !== 'resolved').length} enquir${inquiries.filter((i) => i.status !== 'resolved').length === 1 ? 'y' : 'ies'}`
+                          : `${openTickets.length} open support tickets`
+                      }
                       tone={openIncidents.length > 0 ? 'danger' : 'default'}
                       icon={<ShieldAlert className="w-4 h-4" />}
                     />
@@ -450,7 +528,7 @@ export function OperationsPortal() {
                     <Card className="xl:col-span-7 space-y-4">
                       <div className="flex items-center justify-between gap-2">
                         <div>
-                          <h2 className="text-base font-bold text-[#14243A] font-display">
+                          <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                             Priority Unassigned Bookings
                           </h2>
                           <p className="text-xs text-[#68778A]">
@@ -535,8 +613,8 @@ export function OperationsPortal() {
                     <Card className="xl:col-span-5 space-y-4">
                       <div className="flex items-center justify-between gap-2">
                         <div>
-                          <h2 className="text-base font-bold text-[#14243A] font-display">
-                            Escalations & Incidents
+                          <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
+                            Escalations &amp; Incidents
                           </h2>
                           <p className="text-xs text-[#68778A]">
                             Active SOS alerts and escalated support tickets.
@@ -590,7 +668,7 @@ export function OperationsPortal() {
                           {openTickets.slice(0, 3).map((t) => (
                             <div
                               key={t.ticketId}
-                              className="p-3.5 rounded-lg border border-slate-200 bg-[#F5F7FA] flex items-start justify-between gap-3"
+                              className="p-3.5 rounded-lg border border-[#14243A]/10 bg-[#F6F4EF] flex items-start justify-between gap-3"
                             >
                               <div className="min-w-0">
                                 <p className="text-xs font-medium text-[#68778A]">
@@ -628,7 +706,7 @@ export function OperationsPortal() {
               {section === 'live_trips' && (
                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
                   <Card className="xl:col-span-5 space-y-3">
-                    <h2 className="text-base font-bold text-[#14243A] font-display">
+                    <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                       Active Trip Feed
                     </h2>
                     {activeBookings.length === 0 ? (
@@ -649,7 +727,7 @@ export function OperationsPortal() {
                               className={`w-full text-left p-3.5 rounded-lg border transition-colors cursor-pointer ${
                                 selected
                                   ? 'border-[#12A89D] bg-teal-50/40'
-                                  : 'border-slate-200 bg-white hover:bg-[#F5F7FA]'
+                                  : 'border-[#14243A]/10 bg-white hover:bg-[#F6F4EF]'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
@@ -827,14 +905,14 @@ export function OperationsPortal() {
                 <Card className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-bold text-[#14243A] font-display">
+                      <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                         {section === 'queue' ? 'Incoming & Active Booking Queue' : 'Driver Assignment Board'}
                       </h2>
                       <p className="text-xs text-[#68778A]">
                         Verify eligibility and assign or reassign verified chauffeurs.
                       </p>
                     </div>
-                    <div className="flex flex-wrap gap-1 p-1 bg-[#F5F7FA] rounded-lg border border-slate-200">
+                    <div className="flex flex-wrap gap-0.5 p-1 bg-[#F6F4EF] rounded-lg border border-[#14243A]/10">
                       {(
                         [
                           ['all', `All (${baseRows.length})`],
@@ -955,10 +1033,10 @@ export function OperationsPortal() {
               {section === 'drivers' && (
                 <Card className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h2 className="text-base font-bold text-[#14243A] font-display">
+                    <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                       Chauffeur Availability Roster
                     </h2>
-                    <div className="flex flex-wrap gap-1 p-1 bg-[#F5F7FA] rounded-lg border border-slate-200">
+                    <div className="flex flex-wrap gap-0.5 p-1 bg-[#F6F4EF] rounded-lg border border-[#14243A]/10">
                       {(['all', 'online', 'busy', 'offline', 'pending'] as const).map((f) => (
                         <button
                           key={f}
@@ -966,8 +1044,8 @@ export function OperationsPortal() {
                           onClick={() => setDriverFilter(f)}
                           className={`px-3 py-1 text-xs font-medium rounded-md capitalize transition-colors cursor-pointer ${
                             driverFilter === f
-                              ? 'bg-white text-[#14243A] shadow-sm'
-                              : 'text-[#68778A] hover:text-[#172B43]'
+                              ? 'bg-[#14243A] text-white shadow-xs'
+                              : 'text-[#68778A] hover:text-[#14243A]'
                           }`}
                         >
                           {f}
@@ -1034,7 +1112,7 @@ export function OperationsPortal() {
 
               {section === 'customers' && (
                 <Card className="space-y-4">
-                  <h2 className="text-base font-bold text-[#14243A] font-display">
+                  <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                     Registered Customers
                   </h2>
                   <DataTable
@@ -1073,8 +1151,8 @@ export function OperationsPortal() {
 
               {section === 'cancellations' && (
                 <Card className="space-y-4">
-                  <h2 className="text-base font-bold text-[#14243A] font-display">
-                    Cancellations, Expired & Rejected Trips
+                  <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
+                    Cancellations, Expired &amp; Rejected Trips
                   </h2>
                   <DataTable
                     rowKey={(b) => b.bookingId}
@@ -1092,73 +1170,144 @@ export function OperationsPortal() {
               )}
 
               {section === 'support' && (
-                <Card className="space-y-4">
-                  <h2 className="text-base font-bold text-[#14243A] font-display">
-                    Support Escalations Queue
-                  </h2>
-                  <DataTable
-                    rowKey={(t) => t.ticketId}
-                    rows={tickets.filter(
-                      (t) =>
-                        !q ||
-                        t.subject.toLowerCase().includes(q) ||
-                        t.userName.toLowerCase().includes(q) ||
-                        (t.bookingReference ?? '').toLowerCase().includes(q),
-                    )}
-                    emptyTitle="No support tickets"
-                    emptyDescription="Escalated customer and driver requests will appear here."
-                    columns={[
-                      {
-                        key: 'subj',
-                        header: 'Subject',
-                        render: (t) => (
-                          <div>
-                            <p className="font-medium text-[#14243A]">{t.subject}</p>
-                            <p className="text-xs text-[#68778A]">{t.userName} · {t.userRole}</p>
-                          </div>
-                        ),
-                      },
-                      { key: 'cat', header: 'Category', render: (t) => <span className="capitalize text-xs">{t.category.replace('_', ' ')}</span> },
-                      {
-                        key: 'status',
-                        header: 'Status',
-                        render: (t) => (
-                          <StatusLabel
-                            tone={t.status === 'resolved' ? 'success' : t.status === 'in_review' ? 'info' : 'warning'}
-                            label={t.status.replace('_', ' ')}
-                          />
-                        ),
-                      },
-                      {
-                        key: 'act',
-                        header: 'Action',
-                        align: 'right',
-                        render: (t) =>
-                          canSupport ? (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => {
-                                setTicketTarget(t);
-                                setTicketStatus(t.status === 'resolved' ? 'resolved' : 'in_review');
-                                setTicketNote(t.adminResolution ?? '');
-                              }}
-                            >
-                              Update
-                            </Button>
-                          ) : (
-                            <StatusLabel tone="neutral" label="Read only" />
+                <div className="space-y-4">
+                  <Card className="space-y-4">
+                    <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
+                      Support Escalations Queue
+                    </h2>
+                    <DataTable
+                      rowKey={(t) => t.ticketId}
+                      rows={tickets.filter(
+                        (t) =>
+                          !q ||
+                          t.subject.toLowerCase().includes(q) ||
+                          t.userName.toLowerCase().includes(q) ||
+                          (t.bookingReference ?? '').toLowerCase().includes(q),
+                      )}
+                      emptyTitle="No support tickets"
+                      emptyDescription="Escalated customer and driver requests will appear here."
+                      columns={[
+                        {
+                          key: 'subj',
+                          header: 'Subject',
+                          render: (t) => (
+                            <div>
+                              <p className="font-medium text-[#14243A]">{t.subject}</p>
+                              <p className="text-xs text-[#68778A]">{t.userName} · {t.userRole}</p>
+                            </div>
                           ),
-                      },
-                    ]}
-                  />
-                </Card>
+                        },
+                        { key: 'cat', header: 'Category', render: (t) => <span className="capitalize text-xs">{t.category.replace('_', ' ')}</span> },
+                        {
+                          key: 'status',
+                          header: 'Status',
+                          render: (t) => (
+                            <StatusLabel
+                              tone={t.status === 'resolved' ? 'success' : t.status === 'in_review' ? 'info' : 'warning'}
+                              label={t.status.replace('_', ' ')}
+                            />
+                          ),
+                        },
+                        {
+                          key: 'act',
+                          header: 'Action',
+                          align: 'right',
+                          render: (t) =>
+                            canSupport ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => {
+                                  setTicketTarget(t);
+                                  setTicketStatus(t.status === 'resolved' ? 'resolved' : 'in_review');
+                                  setTicketNote(t.adminResolution ?? '');
+                                }}
+                              >
+                                Update
+                              </Button>
+                            ) : (
+                              <StatusLabel tone="neutral" label="Read only" />
+                            ),
+                        },
+                      ]}
+                    />
+                  </Card>
+
+                  {canSupport && (
+                    <Card className="space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
+                          Public Website Enquiries
+                        </h2>
+                        <span className="text-xs text-[#68778A]">Submitted from /contact</span>
+                      </div>
+                      <DataTable
+                        rowKey={(inq) => inq.inquiryId}
+                        rows={inquiries.filter(
+                          (inq) =>
+                            !q ||
+                            inq.ticketRef.toLowerCase().includes(q) ||
+                            inq.fullName.toLowerCase().includes(q) ||
+                            inq.email.toLowerCase().includes(q) ||
+                            inq.topic.toLowerCase().includes(q),
+                        )}
+                        emptyTitle="No public enquiries"
+                        emptyDescription="Messages submitted through the DriveMithra Contact page appear here."
+                        columns={[
+                          {
+                            key: 'ref',
+                            header: 'Reference',
+                            render: (inq) => (
+                              <div>
+                                <p className="font-mono text-xs font-semibold text-[#14243A]">{inq.ticketRef}</p>
+                                <p className="text-xs text-[#68778A]">{inq.fullName} · {inq.email}</p>
+                              </div>
+                            ),
+                          },
+                          {
+                            key: 'topic',
+                            header: 'Topic',
+                            render: (inq) => <span className="text-xs text-[#172B43]">{inq.topic}</span>,
+                          },
+                          {
+                            key: 'status',
+                            header: 'Status',
+                            render: (inq) => (
+                              <StatusLabel
+                                tone={inq.status === 'resolved' ? 'success' : inq.status === 'in_review' ? 'info' : 'warning'}
+                                label={inq.status.replace('_', ' ')}
+                              />
+                            ),
+                          },
+                          {
+                            key: 'act',
+                            header: 'Action',
+                            align: 'right',
+                            render: (inq) => (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => {
+                                  setInquiryTarget(inq);
+                                  setInquiryStatus(inq.status === 'resolved' ? 'resolved' : 'in_review');
+                                  setInquiryNote(inq.adminNotes ?? '');
+                                }}
+                              >
+                                Review
+                              </Button>
+                            ),
+                          },
+                        ]}
+                      />
+                    </Card>
+                  )}
+                </div>
               )}
 
               {section === 'safety' && (
                 <Card className="space-y-4">
-                  <h2 className="text-base font-bold text-[#14243A] font-display">
-                    Safety Incidents & SOS Log
+                  <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
+                    Safety Incidents &amp; SOS Log
                   </h2>
                   <DataTable
                     rowKey={(i) => i.incidentId}
@@ -1238,7 +1387,7 @@ export function OperationsPortal() {
           onClose={() => setAssignTarget(null)}
         >
           <div className="space-y-4">
-            <div className="text-xs text-[#68778A] p-3 rounded-lg bg-[#F5F7FA] border border-slate-200">
+            <div className="text-xs text-[#68778A] p-3 rounded-lg bg-[#F6F4EF] border border-[#14243A]/10">
               <p className="font-medium text-[#172B43]">{assignTarget?.pickupAddress}</p>
               <p className="mt-0.5">
                 {assignTarget?.vehicleSummary} · {assignTarget?.bookingDate} {assignTarget?.pickupTime}
@@ -1326,6 +1475,56 @@ export function OperationsPortal() {
               </Button>
               <Button disabled={savingTicket} onClick={() => void handleSaveTicket()}>
                 {savingTicket ? 'Saving...' : 'Save Update'}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+
+        {/* Public Contact Enquiry Modal */}
+        <Modal
+          open={Boolean(inquiryTarget)}
+          title={`Enquiry · ${inquiryTarget?.ticketRef ?? ''}`}
+          onClose={() => setInquiryTarget(null)}
+        >
+          <div className="space-y-4">
+            <div className="p-3 rounded-lg bg-[#F6F4EF] border border-[#14243A]/10 text-xs text-[#172B43] space-y-1">
+              <p className="font-semibold">
+                {inquiryTarget?.fullName} ({inquiryTarget?.email}
+                {inquiryTarget?.phone ? ` · ${inquiryTarget.phone}` : ''})
+              </p>
+              <p className="text-[#68778A]">{inquiryTarget?.topic}</p>
+              <p className="pt-1 whitespace-pre-wrap">{inquiryTarget?.message}</p>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#172B43] mb-1.5">Status</label>
+              <select
+                value={inquiryStatus}
+                onChange={(e) => setInquiryStatus(e.target.value as ContactInquiryStatus)}
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm bg-white"
+              >
+                <option value="open">Open</option>
+                <option value="in_review">In Review</option>
+                <option value="resolved">Resolved</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#172B43] mb-1.5">
+                Staff Notes
+              </label>
+              <textarea
+                rows={3}
+                value={inquiryNote}
+                onChange={(e) => setInquiryNote(e.target.value)}
+                className="w-full p-3 rounded-lg border border-slate-200 text-sm"
+                placeholder="Record callback notes or resolution summary..."
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setInquiryTarget(null)}>
+                Cancel
+              </Button>
+              <Button disabled={savingInquiry} onClick={() => void handleSaveInquiry()}>
+                {savingInquiry ? 'Saving...' : 'Save Enquiry'}
               </Button>
             </div>
           </div>

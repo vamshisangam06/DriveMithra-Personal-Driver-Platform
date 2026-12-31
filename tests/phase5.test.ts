@@ -217,7 +217,6 @@ describe('Phase 5 — Privacy-Safe Family Trip Share Tokens', () => {
         destinationAddress: 'HITEC City Mindspace',
         bookingStatus: 'in_progress',
         etaMinutes: 12,
-        sharedByName: 'Ananya',
       },
       TEST_SECRET,
       now,
@@ -226,7 +225,10 @@ describe('Phase 5 — Privacy-Safe Family Trip Share Tokens', () => {
     const ok = verifyTripShareToken(token, TEST_SECRET, now + 30_000);
     expect(ok.valid).toBe(true);
     expect(ok.payload?.bookingReference).toBe('SRT-445566');
-    expect(ok.payload?.driverName).toBe('Ramesh Rao');
+    expect(ok.payload?.driverFirstName).toBe('Ramesh');
+    expect(JSON.stringify(ok.payload)).not.toContain('Road No 12');
+    expect(JSON.stringify(ok.payload)).not.toContain('Ramesh Rao');
+    expect(ok.payload?.pickupArea).toBeDefined();
 
     const tampered = verifyTripShareToken(`${token.slice(0, -2)}zz`, TEST_SECRET, now + 30_000);
     expect(tampered.valid).toBe(false);

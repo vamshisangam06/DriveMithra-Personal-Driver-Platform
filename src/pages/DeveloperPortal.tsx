@@ -72,6 +72,20 @@ interface SystemDiagnostics {
     secretExposureProtection: string;
     adminAuthMode: string;
     webhookHmacEnforced: boolean;
+    pricingAuthority?: string;
+    otpReplayProtection?: string;
+  };
+  webhooks?: {
+    totalReceived: number;
+    duplicateCount: number;
+    dedupeCacheSize: number;
+    lastEventAt: string | null;
+    recentEvents: {
+      event: string;
+      status: string;
+      duplicate: boolean;
+      receivedAt: string;
+    }[];
   };
   timestamp: string;
 }
@@ -304,8 +318,8 @@ export function DeveloperPortal() {
         }
       >
         <div className="space-y-6">
-          <div className="flex items-start gap-2.5 p-3.5 rounded-lg bg-white border border-slate-200 text-xs text-[#68778A]">
-            <ShieldCheck className="w-4 h-4 text-[#12A89D] shrink-0 mt-0.5" />
+          <div className="flex items-start gap-2.5 p-3.5 rounded-lg bg-[#F6F2E9]/70 border border-[#C5A46D]/30 text-xs text-[#172B43]">
+            <ShieldCheck className="w-4 h-4 text-[#8C6A30] shrink-0 mt-0.5" />
             <span>
               Secret protection active: API keys, signing secrets, passwords, and private customer or driver records are never returned by diagnostics endpoints. Only masked readiness flags are displayed.
             </span>
@@ -319,8 +333,48 @@ export function DeveloperPortal() {
             </Card>
           ) : (
             <>
-              {section === 'overview' && diagnostics && (
+              {section === 'overview' && diagnostics && (() => {
+                const readyCount = [
+                  diagnostics.integrations.firebaseAuthVerified,
+                  diagnostics.integrations.googleMapsClientConfigured,
+                  diagnostics.integrations.googleMapsServerConfigured,
+                  diagnostics.integrations.razorpayConfigured,
+                  diagnostics.integrations.razorpayWebhookSecretConfigured,
+                  diagnostics.integrations.tripShareSigningConfigured,
+                ].filter(Boolean).length;
+                return (
                 <div className="space-y-6">
+                  <div className="rounded-xl bg-[#14243A] text-white p-5 sm:p-6 border border-[#14243A] flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+                    <div className="space-y-2 max-w-xl">
+                      <div className="flex items-center gap-2.5">
+                        <span className="h-px w-8 bg-[#C5A46D]" aria-hidden="true" />
+                        <span className="text-[11px] font-medium tracking-[0.14em] text-[#C5A46D] uppercase">
+                          Platform Telemetry · {diagnostics.environment}
+                        </span>
+                      </div>
+                      <h2
+                        style={{ fontFamily: 'var(--font-editorial)' }}
+                        className="text-2xl sm:text-3xl font-medium tracking-tight text-white"
+                      >
+                        {readyCount} of 6{' '}
+                        <span className="text-base font-normal text-slate-300">integrations ready</span>
+                      </h2>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        Running Node {diagnostics.nodeVersion} · Uptime {formatUptime(diagnostics.uptimeSeconds)} · Aggregate-only Firestore counts with zero PII exposure.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      <Button variant="accent" size="sm" onClick={() => setSection('api')}>
+                        <Activity className="w-3.5 h-3.5" />
+                        Latency Check
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => setSection('webhooks')}>
+                        <Webhook className="w-3.5 h-3.5" />
+                        Webhooks ({diagnostics.webhooks?.totalReceived ?? 0})
+                      </Button>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                     <KpiCard
                       label="API Runtime"
@@ -332,6 +386,7 @@ export function DeveloperPortal() {
                       label="Server Uptime"
                       value={formatUptime(diagnostics.uptimeSeconds)}
                       subtext={`RSS ${diagnostics.memory.rssMb} MB`}
+                      tone="gold"
                     />
                     <KpiCard
                       label="Firestore Status"
@@ -347,7 +402,7 @@ export function DeveloperPortal() {
                   </div>
 
                   <Card className="space-y-4">
-                    <h2 className="text-base font-bold text-[#14243A] font-display">
+                    <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                       Integration Readiness Matrix
                     </h2>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
@@ -385,7 +440,7 @@ export function DeveloperPortal() {
                       ].map((item) => (
                         <div
                           key={item.label}
-                          className="p-3.5 rounded-lg border border-slate-200 bg-[#F5F7FA] flex items-start justify-between gap-3"
+                          className="p-3.5 rounded-lg border border-[#14243A]/10 bg-[#F6F4EF]/75 flex items-start justify-between gap-3"
                         >
                           <div className="min-w-0">
                             <p className="text-xs font-semibold text-[#14243A]">{item.label}</p>
@@ -400,13 +455,14 @@ export function DeveloperPortal() {
                     </div>
                   </Card>
                 </div>
-              )}
+                );
+              })()}
 
               {section === 'api' && (
                 <Card className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-bold text-[#14243A] font-display">
+                      <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                         Live Endpoint Latency Check
                       </h2>
                       <p className="text-xs text-[#68778A]">
@@ -449,7 +505,7 @@ export function DeveloperPortal() {
                     <KpiCard label="Payments" value={counts?.payments ?? 0} subtext="Aggregate count only" />
                   </div>
                   <Card className="space-y-2">
-                    <h2 className="text-base font-bold text-[#14243A] font-display">Firestore Health</h2>
+                    <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">Firestore Health</h2>
                     <StatusLabel
                       tone={firestoreReachable ? 'success' : 'danger'}
                       label={firestoreReachable ? 'Live server connectivity confirmed' : 'Unable to reach Firestore'}
@@ -463,21 +519,21 @@ export function DeveloperPortal() {
 
               {section === 'auth' && (
                 <Card className="space-y-4">
-                  <h2 className="text-base font-bold text-[#14243A] font-display">Authentication & Access Control</h2>
+                  <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">Authentication &amp; Access Control</h2>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
-                    <div className="p-3.5 rounded-lg bg-[#F5F7FA] border border-slate-200">
+                    <div className="p-3.5 rounded-lg bg-[#F6F4EF]/75 border border-[#14243A]/10">
                       <p className="text-xs text-[#68778A]">Verification Mode</p>
                       <p className="font-semibold text-[#14243A] mt-0.5">
                         {diagnostics?.security.adminAuthMode || 'Firebase ID Token (Bearer)'}
                       </p>
                     </div>
-                    <div className="p-3.5 rounded-lg bg-[#F5F7FA] border border-slate-200">
+                    <div className="p-3.5 rounded-lg bg-[#F6F4EF]/75 border border-[#14243A]/10">
                       <p className="text-xs text-[#68778A]">Session Identity</p>
                       <p className="font-semibold text-[#16865B] mt-0.5">
                         {firebaseUser?.emailVerified ? 'Verified Email Session' : 'Unverified'}
                       </p>
                     </div>
-                    <div className="p-3.5 rounded-lg bg-[#F5F7FA] border border-slate-200">
+                    <div className="p-3.5 rounded-lg bg-[#F6F4EF]/75 border border-[#14243A]/10">
                       <p className="text-xs text-[#68778A]">Privilege Tier</p>
                       <p className="font-semibold text-[#14243A] mt-0.5">
                         {isSuperAdmin ? 'Single Super Admin' : roleLabel}
@@ -492,7 +548,7 @@ export function DeveloperPortal() {
 
               {section === 'maps' && diagnostics && (
                 <Card className="space-y-3">
-                  <h2 className="text-base font-bold text-[#14243A] font-display">Google Maps Integration</h2>
+                  <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">Google Maps Integration</h2>
                   <div className="flex flex-wrap gap-6 text-sm">
                     <StatusLabel
                       tone={diagnostics.integrations.googleMapsClientConfigured ? 'success' : 'warning'}
@@ -511,7 +567,7 @@ export function DeveloperPortal() {
 
               {section === 'razorpay' && diagnostics && (
                 <Card className="space-y-3">
-                  <h2 className="text-base font-bold text-[#14243A] font-display">Razorpay Payment Integration</h2>
+                  <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">Razorpay Payment Integration</h2>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <KpiCard
                       label="Gateway Status"
@@ -533,28 +589,120 @@ export function DeveloperPortal() {
               )}
 
               {section === 'webhooks' && diagnostics && (
-                <Card className="space-y-3">
-                  <h2 className="text-base font-bold text-[#14243A] font-display">Webhooks & Security Controls</h2>
-                  <ul className="space-y-2 text-xs text-[#172B43]">
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-[#16865B] shrink-0" />
-                      <span>Razorpay webhook rejects requests without a valid HMAC SHA-256 signature.</span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-[#16865B] shrink-0" />
-                      <span>Duplicate webhook deliveries are deduplicated by event ID.</span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-[#16865B] shrink-0" />
-                      <span>Active API rate-limit buckets: {diagnostics.rateLimiter.activeBuckets} / {diagnostics.rateLimiter.maxBuckets}.</span>
-                    </li>
-                  </ul>
-                </Card>
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <KpiCard
+                      label="Webhooks Received"
+                      value={String(diagnostics.webhooks?.totalReceived ?? 0)}
+                      subtext="Sanitized in-memory counter"
+                    />
+                    <KpiCard
+                      label="Duplicates Blocked"
+                      value={String(diagnostics.webhooks?.duplicateCount ?? 0)}
+                      tone={(diagnostics.webhooks?.duplicateCount ?? 0) > 0 ? 'success' : 'default'}
+                      subtext="Idempotency guard active"
+                    />
+                    <KpiCard
+                      label="Dedupe Cache Keys"
+                      value={String(diagnostics.webhooks?.dedupeCacheSize ?? 0)}
+                      subtext="Bounded event-ID store"
+                    />
+                    <KpiCard
+                      label="Last Event"
+                      value={
+                        diagnostics.webhooks?.lastEventAt
+                          ? new Date(diagnostics.webhooks.lastEventAt).toLocaleTimeString()
+                          : 'None yet'
+                      }
+                      subtext="UTC session telemetry"
+                    />
+                  </div>
+
+                  <Card className="space-y-3">
+                    <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">Webhooks &amp; Security Controls</h2>
+                    <ul className="space-y-2 text-xs text-[#172B43]">
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-[#16865B] shrink-0" />
+                        <span>Razorpay webhook rejects requests without a valid HMAC SHA-256 signature.</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-[#16865B] shrink-0" />
+                        <span>Duplicate webhook deliveries are deduplicated by event ID.</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-[#16865B] shrink-0" />
+                        <span>Pricing authority: {diagnostics.security.pricingAuthority === 'server_authoritative' ? 'Server-authoritative (client overrides restricted)' : 'Protected'}.</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-[#16865B] shrink-0" />
+                        <span>Trip OTP replay protection: {diagnostics.security.otpReplayProtection === 'registry_backed' ? 'Server registry active (lockout & single-use enforced)' : 'Enabled'}.</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-[#16865B] shrink-0" />
+                        <span>Active API rate-limit buckets: {diagnostics.rateLimiter.activeBuckets} / {diagnostics.rateLimiter.maxBuckets}.</span>
+                      </li>
+                    </ul>
+                  </Card>
+
+                  <Card className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-[#14243A] font-display">Recent Sanitized Webhook Deliveries</h3>
+                      <span className="text-[11px] text-[#68778A]">No payloads, secrets, or PII stored</span>
+                    </div>
+                    {diagnostics.webhooks && diagnostics.webhooks.recentEvents.length > 0 ? (
+                      <DataTable
+                        rowKey={(ev) => `${ev.event}-${ev.receivedAt}`}
+                        rows={diagnostics.webhooks.recentEvents}
+                        emptyTitle="No webhook deliveries yet"
+                        emptyDescription="Verified Razorpay webhook events appear here without payloads or PII."
+                        columns={[
+                          {
+                            key: 'time',
+                            header: 'Time',
+                            render: (ev) => (
+                              <span className="text-xs text-[#68778A] tabular-nums whitespace-nowrap">
+                                {new Date(ev.receivedAt).toLocaleString()}
+                              </span>
+                            ),
+                          },
+                          {
+                            key: 'event',
+                            header: 'Event',
+                            render: (ev) => (
+                              <span className="text-xs font-semibold text-[#14243A]">{ev.event}</span>
+                            ),
+                          },
+                          {
+                            key: 'status',
+                            header: 'Payment Status',
+                            render: (ev) => (
+                              <span className="text-xs text-[#68778A] capitalize">{ev.status}</span>
+                            ),
+                          },
+                          {
+                            key: 'outcome',
+                            header: 'Delivery',
+                            render: (ev) => (
+                              <StatusLabel
+                                tone={ev.duplicate ? 'warning' : 'success'}
+                                label={ev.duplicate ? 'duplicate blocked' : 'processed'}
+                              />
+                            ),
+                          },
+                        ]}
+                      />
+                    ) : (
+                      <p className="text-xs text-[#68778A] py-3">
+                        No webhook deliveries recorded in the current server session yet.
+                      </p>
+                    )}
+                  </Card>
+                </div>
               )}
 
               {section === 'audit' && (
                 <Card className="space-y-4">
-                  <h2 className="text-base font-bold text-[#14243A] font-display">
+                  <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                     Recent Administrative Audit Events
                   </h2>
                   <DataTable

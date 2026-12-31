@@ -40,9 +40,11 @@ import {
   listDriverOwnReviews,
   listDriverPayments,
   listDriverPayouts,
+  listDriverReceivedTips,
   listPricingRules,
   listUserNotifications,
   listUserSupportTickets,
+  markAllNotificationsRead,
   markDriverArrived,
   markDriverEnRoute,
   markNotificationRead,
@@ -77,6 +79,10 @@ import {
 } from '../services/geolocation';
 import { PWAInstallButton } from '../components/pwa/PWAControls';
 import { LiveTripMap } from '../components/maps/LiveTripMap';
+import { DriverScorecardPanel } from '../components/driver/DriverScorecardPanel';
+import { DriverTipsCard } from '../components/driver/DriverTipsCard';
+import { NotificationCenterPanel } from '../components/notifications/NotificationCenterPanel';
+import { TripQuickMessages } from '../components/trip/TripQuickMessages';
 import type {
   BookingRecord,
   BookingRequestRecord,
@@ -85,6 +91,7 @@ import type {
   DriverEarningRecord,
   DriverPrivateInfo,
   DriverProfile,
+  DriverTipRecord,
   EmergencyIncidentType,
   EmergencySeverity,
   NotificationRecord,
@@ -232,6 +239,7 @@ export function DriverDashboard() {
   const [earnings, setEarnings] = useState<DriverEarningRecord[]>([]);
   const [driverPayments, setDriverPayments] = useState<PaymentRecord[]>([]);
   const [payouts, setPayouts] = useState<PayoutRecord[]>([]);
+  const [receivedTips, setReceivedTips] = useState<DriverTipRecord[]>([]);
   const [payoutMethod, setPayoutMethod] = useState<PayoutMethod>('upi');
   const [payoutAccountHint, setPayoutAccountHint] = useState('');
   const [submittingPayout, setSubmittingPayout] = useState(false);
@@ -254,19 +262,31 @@ export function DriverDashboard() {
     setLoading(true);
     setError(null);
     try {
-      const [drv, priv, docs, notifs, rules, tickets, earnList, payList, payoutList, revList] =
-        await Promise.all([
-          fetchDriverProfile(uid),
-          fetchDriverPrivateInfo(uid),
-          listDriverDocuments(uid),
-          listUserNotifications(uid),
-          listPricingRules(),
-          listUserSupportTickets(uid),
-          listDriverEarnings(uid),
-          listDriverPayments(uid),
-          listDriverPayouts(uid),
-          listDriverOwnReviews(uid),
-        ]);
+      const [
+        drv,
+        priv,
+        docs,
+        notifs,
+        rules,
+        tickets,
+        earnList,
+        payList,
+        payoutList,
+        revList,
+        tipsList,
+      ] = await Promise.all([
+        fetchDriverProfile(uid),
+        fetchDriverPrivateInfo(uid),
+        listDriverDocuments(uid),
+        listUserNotifications(uid),
+        listPricingRules(),
+        listUserSupportTickets(uid),
+        listDriverEarnings(uid),
+        listDriverPayments(uid),
+        listDriverPayouts(uid),
+        listDriverOwnReviews(uid),
+        listDriverReceivedTips(uid).catch(() => []),
+      ]);
       setDriver(drv);
       setPrivateInfo(priv);
       setDocuments(docs);
@@ -277,6 +297,7 @@ export function DriverDashboard() {
       setDriverPayments(payList);
       setPayouts(payoutList);
       setOwnReviews(revList);
+      setReceivedTips(tipsList);
       if (drv) {
         setSelectedAreas(drv.serviceAreas);
         setEditName(drv.fullName);
@@ -1176,56 +1197,73 @@ export function DriverDashboard() {
             {tab === 'home' ? (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <Card className="lg:col-span-7 space-y-5">
-                  <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                      <p className="text-xs text-slate-500">
-                        Chauffeur Workspace · {driver.city} · {driver.experienceYears} yrs exp · ★{' '}
-                        {ratingSummary.averageRating} ({ratingSummary.publishedCount} reviews)
-                      </p>
-                      <h1 className="text-xl font-bold text-[#14243A] mt-1">
-                        {driver.fullName}
-                      </h1>
-                    </div>
-                    <StatusLabel
-                      tone={verificationTone(driver.verificationStatus)}
-                      label={`Verification: ${driver.verificationStatus.replace('_', ' ')}`}
-                    />
-                  </div>
-
-                  {/* Duty Status Box */}
-                  <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                      <p className="text-xs font-medium text-slate-500">Current Duty Status</p>
-                      <p className="text-lg font-bold text-[#14243A] capitalize mt-0.5">
-                        {driver.availabilityStatus}
-                      </p>
-                      {eligibility?.reason ? (
-                        <p className="text-xs text-amber-800 mt-1">{eligibility.reason}</p>
-                      ) : null}
-                      {driver.rejectionReason && driver.verificationStatus === 'rejected' ? (
-                        <p className="text-xs text-red-700 mt-1">
-                          Rejection reason: {driver.rejectionReason}
+                  <div className="rounded-xl bg-[#14243A] text-white p-5 sm:p-6 border border-[#14243A] space-y-5">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-2.5">
+                          <span className="h-px w-8 bg-[#C5A46D]" aria-hidden="true" />
+                          <span className="text-[11px] font-medium tracking-[0.12em] text-[#C5A46D] uppercase">
+                            Chauffeur Partner · {driver.city}
+                          </span>
+                        </div>
+                        <h1
+                          style={{ fontFamily: 'var(--font-editorial)' }}
+                          className="text-2xl sm:text-[26px] font-medium text-white leading-tight"
+                        >
+                          {driver.fullName}
+                        </h1>
+                        <p className="text-xs text-slate-300">
+                          {driver.experienceYears} yrs experience · ★ {ratingSummary.averageRating} ({ratingSummary.publishedCount} review{ratingSummary.publishedCount === 1 ? '' : 's'})
                         </p>
-                      ) : null}
-                    </div>
-                    <div className="flex flex-wrap gap-2 shrink-0">
-                      {driver.verificationStatus !== 'verified' ? (
-                        <Button variant="primary" onClick={() => setTab('documents')}>
-                          Upload KYC Docs
-                        </Button>
-                      ) : null}
-                      <Button
-                        variant={driver.availabilityStatus === 'online' ? 'secondary' : 'accent'}
-                        disabled={toggling || !eligibility?.canGoOnline}
-                        onClick={handleToggleAvailability}
+                      </div>
+                      <span
+                        className={`text-xs font-medium px-2.5 py-1 rounded-md border ${
+                          driver.verificationStatus === 'verified'
+                            ? 'border-[#12A89D]/50 bg-[#12A89D]/15 text-[#5EEAD4]'
+                            : 'border-[#C5A46D]/50 bg-[#C5A46D]/15 text-[#E8D2A4]'
+                        }`}
                       >
-                        {driver.availabilityStatus === 'online' ? 'Go Offline' : 'Go Online'}
-                      </Button>
+                        KYC: {driver.verificationStatus.replace('_', ' ')}
+                      </span>
+                    </div>
+
+                    <div className="pt-4 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div>
+                        <p className="text-[11px] text-slate-300">Current Duty Status</p>
+                        <p className="text-lg font-semibold text-white capitalize mt-0.5">
+                          {driver.availabilityStatus}
+                        </p>
+                        {eligibility?.reason ? (
+                          <p className="text-xs text-[#E8D2A4] mt-1">{eligibility.reason}</p>
+                        ) : null}
+                        {driver.rejectionReason && driver.verificationStatus === 'rejected' ? (
+                          <p className="text-xs text-red-300 mt-1">
+                            Rejection reason: {driver.rejectionReason}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap gap-2 shrink-0">
+                        {driver.verificationStatus !== 'verified' ? (
+                          <Button variant="secondary" onClick={() => setTab('documents')}>
+                            Upload KYC Docs
+                          </Button>
+                        ) : null}
+                        <Button
+                          variant={driver.availabilityStatus === 'online' ? 'secondary' : 'accent'}
+                          disabled={toggling || !eligibility?.canGoOnline}
+                          onClick={handleToggleAvailability}
+                        >
+                          {driver.availabilityStatus === 'online' ? 'Go Offline' : 'Go Online'}
+                        </Button>
+                      </div>
                     </div>
                   </div>
 
                   <div>
-                    <h2 className="text-sm font-semibold text-slate-900 mb-2">
+                    <h2
+                      style={{ fontFamily: 'var(--font-editorial)' }}
+                      className="text-lg font-medium text-[#14243A] mb-2.5"
+                    >
                       Active Hyderabad Service Zones
                     </h2>
                     <div className="flex flex-wrap gap-2">
@@ -1265,7 +1303,7 @@ export function DriverDashboard() {
                   {activeAssignedBookings.length > 0 ? (
                     <Card className="border-teal-200 bg-teal-50/30 space-y-4">
                       <div className="flex items-center justify-between gap-2">
-                        <h2 className="text-base font-semibold text-[#14243A]">
+                        <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                           Active Assigned Trip & Live GPS
                         </h2>
                         <StatusLabel
@@ -1583,7 +1621,7 @@ export function DriverDashboard() {
                   <Card>
                     <div className="flex items-center justify-between">
                       <div>
-                        <h2 className="text-base font-semibold text-[#14243A]">
+                        <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                           Incoming Booking Requests
                         </h2>
                         <p className="text-xs text-slate-500 mt-0.5">
@@ -1720,17 +1758,27 @@ export function DriverDashboard() {
                   </Card>
                   </div>
 
-                  <Card>
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                      <div>
-                        <h2 className="text-base font-semibold text-[#14243A]">
-                          Operations Notifications
-                        </h2>
-                        <span className="text-xs text-slate-500 tabular-nums">
-                          {unreadCount} unread
-                        </span>
-                      </div>
-                      {pushPerm === 'default' ? (
+                  <NotificationCenterPanel
+                    notifications={notifications}
+                    onMarkRead={async (notificationId) => {
+                      await markNotificationRead(notificationId);
+                      setNotifications((prev) =>
+                        prev.map((item) =>
+                          item.notificationId === notificationId ? { ...item, read: true } : item,
+                        ),
+                      );
+                    }}
+                    onMarkAllRead={async (unreadIds) => {
+                      await markAllNotificationsRead(unreadIds);
+                      const idSet = new Set(unreadIds);
+                      setNotifications((prev) =>
+                        prev.map((item) =>
+                          idSet.has(item.notificationId) ? { ...item, read: true } : item,
+                        ),
+                      );
+                    }}
+                    pushAction={
+                      pushPerm === 'default' ? (
                         <Button
                           size="sm"
                           variant="secondary"
@@ -1743,47 +1791,31 @@ export function DriverDashboard() {
                         <span className="text-[11px] font-medium text-[#12A89D]">
                           Push Alerts On
                         </span>
-                      ) : null}
-                    </div>
-                    {notifications.length === 0 ? (
-                      <p className="text-sm text-slate-500">
-                        Verification updates and dispatch notices will appear here.
-                      </p>
-                    ) : (
-                      <div className="divide-y divide-slate-100">
-                        {notifications.slice(0, 4).map((n) => (
-                          <div key={n.notificationId} className="py-3 flex items-start justify-between gap-3">
-                            <div>
-                              <p className="text-sm font-medium text-slate-900">{n.title}</p>
-                              <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                                {n.body}
-                              </p>
-                            </div>
-                            {!n.read ? (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() =>
-                                  void markNotificationRead(n.notificationId).then(() =>
-                                    setNotifications((prev) =>
-                                      prev.map((item) =>
-                                        item.notificationId === n.notificationId
-                                          ? { ...item, read: true }
-                                          : item,
-                                      ),
-                                    ),
-                                  )
-                                }
-                              >
-                                <Bell className="w-3.5 h-3.5" />
-                                Read
-                              </Button>
-                            ) : null}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </Card>
+                      ) : null
+                    }
+                  />
+                </div>
+
+                {primaryActiveBooking ? (
+                  <div className="lg:col-span-12">
+                    <TripQuickMessages
+                      booking={primaryActiveBooking}
+                      currentUid={uid}
+                      role="driver"
+                      senderLabel={driver.fullName || 'Chauffeur'}
+                    />
+                  </div>
+                ) : null}
+
+                <div className="lg:col-span-12">
+                  <DriverScorecardPanel
+                    driver={driver}
+                    privateInfo={privateInfo}
+                    documents={documents}
+                    requests={incomingRequests}
+                    bookings={assignedBookings}
+                    onOpenDocuments={() => setTab('documents')}
+                  />
                 </div>
               </div>
             ) : null}
@@ -1908,7 +1940,7 @@ export function DriverDashboard() {
 
                 <Card className="lg:col-span-7 space-y-5">
                   <div>
-                    <h2 className="text-lg font-bold text-[#14243A]">Submitted KYC Records</h2>
+                    <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">Submitted KYC Records</h2>
                     <p className="text-xs text-slate-500 mt-0.5">
                       DL: <span className="font-mono">{privateInfo?.licenceNumber || '—'}</span> ·
                       Expiry: <span className="tabular-nums">{privateInfo?.licenceExpiry || '—'}</span> ·
@@ -2070,11 +2102,13 @@ export function DriverDashboard() {
                   </div>
                 </Card>
 
+                <DriverTipsCard tips={receivedTips} />
+
                 {/* Request Payout Form */}
                 <Card>
                   <div className="flex items-center gap-2 mb-3">
                     <Wallet className="w-4 h-4 text-[#12A89D]" />
-                    <h2 className="text-base font-semibold text-[#14243A]">Request Payout</h2>
+                    <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">Request Payout</h2>
                   </div>
                   {earningsSummary.availableBalance < 100 ? (
                     <p className="text-sm text-slate-500">
@@ -2128,7 +2162,7 @@ export function DriverDashboard() {
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   <Card>
-                    <h2 className="text-base font-semibold text-[#14243A] mb-3">
+                    <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A] mb-3">
                       Trip Earnings & Customer Payment Status
                     </h2>
                     {completedAssignedBookings.length === 0 && earnings.length === 0 ? (
@@ -2213,11 +2247,11 @@ export function DriverDashboard() {
 
                   <Card>
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                      <h2 className="text-base font-semibold text-[#14243A]">
+                      <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                         Payout Settlement History
                       </h2>
                       {payouts.length > 0 ? (
-                        <div className="flex flex-wrap gap-1 p-1 bg-[#F5F7FA] border border-slate-200 rounded-lg">
+                        <div className="flex flex-wrap gap-1 p-1 bg-[#F6F4EF] border border-[#14243A]/10 rounded-lg">
                           {(
                             [
                               ['all', 'All'],
@@ -2473,7 +2507,7 @@ export function DriverDashboard() {
                 <Card className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-semibold text-[#14243A]">
+                      <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                         Customer Ratings & Reviews
                       </h2>
                       <p className="text-xs text-slate-500 mt-0.5">
@@ -2559,7 +2593,7 @@ export function DriverDashboard() {
                 <Card className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-semibold text-[#14243A]">
+                      <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                         Safety & Operations Support Tickets
                       </h2>
                       <p className="text-xs text-slate-500 mt-0.5">

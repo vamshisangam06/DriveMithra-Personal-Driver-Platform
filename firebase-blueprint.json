@@ -446,6 +446,8 @@
         "body": { "type": "string", "minLength": 1, "maxLength": 400 },
         "read": { "type": "boolean" },
         "bookingId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["trip", "payment", "safety", "account"] },
+        "dedupeKey": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["notificationId", "userId", "title", "body", "read", "createdAt"]
@@ -581,6 +583,25 @@
       },
       "required": ["reviewId", "bookingId", "bookingReference", "customerId", "customerName", "driverId", "driverName", "rating", "comment", "tags", "status", "reported", "createdAt", "updatedAt"]
     },
+    "DriverTip": {
+      "title": "DriverTip",
+      "description": "Post-trip digital chauffeur tip recorded once per completed booking (deterministic ID tip_<bookingId>).",
+      "type": "object",
+      "properties": {
+        "tipId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookingReference": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "amountInr": { "type": "number", "minimum": 10, "maximum": 5000 },
+        "note": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["recorded", "settled"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tipId", "bookingId", "bookingReference", "customerId", "customerName", "driverId", "driverName", "amountInr", "status", "createdAt"]
+    },
     "PromotionalCampaign": {
       "title": "PromotionalCampaign",
       "description": "Admin-managed promotional discount codes and campaigns.",
@@ -612,10 +633,90 @@
         "supportHelpline": { "type": "string", "minLength": 6, "maxLength": 32 },
         "allowNewRegistrations": { "type": "boolean" },
         "maintenanceNotice": { "type": "string", "maxLength": 300 },
+        "surgeEnabled": { "type": "boolean" },
+        "peakMorningBonusPercent": { "type": "number", "minimum": 0, "maximum": 40 },
+        "peakEveningBonusPercent": { "type": "number", "minimum": 0, "maximum": 50 },
+        "hitecGachibowliBonusPercent": { "type": "number", "minimum": 0, "maximum": 40 },
+        "maxSurgeMultiplier": { "type": "number", "minimum": 1, "maximum": 2.5 },
         "updatedBy": { "type": "string", "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["settingId", "defaultCity", "matchingWindowMinutes", "autoDispatchRadiusKm", "supportHelpline", "allowNewRegistrations", "maintenanceNotice", "updatedAt"]
+    },
+    "ContactInquiry": {
+      "title": "ContactInquiry",
+      "description": "Public website contact and enquiry submissions persisted for authorized Operations review.",
+      "type": "object",
+      "properties": {
+        "inquiryId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ticketRef": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "topic": {
+          "type": "string",
+          "enum": [
+            "Booking & Service Area",
+            "Corporate / Executive Travel",
+            "Become a Driver Partner",
+            "Billing, Fare or Refund",
+            "Privacy / Data Request"
+          ]
+        },
+        "message": { "type": "string", "minLength": 10, "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["open", "in_review", "resolved"] },
+        "adminNotes": { "type": "string", "maxLength": 400 },
+        "resolvedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inquiryId", "ticketRef", "fullName", "email", "phone", "topic", "message", "status", "createdAt"]
+    },
+    "RecurringBooking": {
+      "title": "RecurringBooking",
+      "description": "Customer recurring personal driver schedule template for office commutes, airport runs, or routine errands.",
+      "type": "object",
+      "properties": {
+        "scheduleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "vehicleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleSummary": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "bookingType": { "type": "string", "enum": ["hourly", "one_way", "round_trip", "half_day", "full_day", "scheduled"] },
+        "pickupAddress": { "type": "string", "minLength": 4, "maxLength": 300 },
+        "pickupArea": { "type": "string", "maxLength": 80 },
+        "destinationAddress": { "type": "string", "maxLength": 300 },
+        "pickupTime": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "estimatedDurationHours": { "type": "number" },
+        "frequency": { "type": "string", "enum": ["daily", "weekdays", "weekly", "custom"] },
+        "daysOfWeek": { "type": "array" },
+        "nextRunDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "preferredDriverId": { "type": "string", "maxLength": 128 },
+        "preferredDriverName": { "type": "string", "maxLength": 100 },
+        "specialInstructions": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["active", "paused"] },
+        "lastBookedBookingId": { "type": "string", "maxLength": 128 },
+        "lastBookedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["scheduleId", "customerId", "label", "vehicleId", "vehicleSummary", "bookingType", "pickupAddress", "pickupTime", "estimatedDurationHours", "frequency", "daysOfWeek", "nextRunDate", "status", "createdAt", "updatedAt"]
+    },
+    "TripMessage": {
+      "title": "TripMessage",
+      "description": "Privacy-safe masked quick message sent between customer and assigned chauffeur on an active booking.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderRole": { "type": "string", "enum": ["customer", "driver", "admin", "super_admin"] },
+        "senderLabel": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "templateKey": { "type": "string", "minLength": 2, "maxLength": 48 },
+        "text": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageId", "bookingId", "senderUid", "senderRole", "senderLabel", "templateKey", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -730,6 +831,22 @@
     "/system_settings/{settingId}": {
       "schema": { "$ref": "#/entities/SystemSettings" },
       "description": "Global platform configuration settings."
+    },
+    "/contact_inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/ContactInquiry" },
+      "description": "Write-only public contact enquiries; read/update restricted to Super Admin and ops_support staff."
+    },
+    "/recurring_bookings/{scheduleId}": {
+      "schema": { "$ref": "#/entities/RecurringBooking" },
+      "description": "Customer-owned recurring ride schedule templates."
+    },
+    "/bookings/{bookingId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/TripMessage" },
+      "description": "Immutable privacy-safe quick messages scoped to active booking participants and authorized staff."
+    },
+    "/driver_tips/{tipId}": {
+      "schema": { "$ref": "#/entities/DriverTip" },
+      "description": "Post-trip digital tips linked deterministically to completed bookings (tip_<bookingId>)."
     }
   }
 }

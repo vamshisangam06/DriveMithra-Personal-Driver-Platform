@@ -22,6 +22,7 @@ export interface MatchDriversInput {
   candidates: DriverMatchCandidate[];
   excludeDriverIds?: string[];
   preferredDriverId?: string;
+  maxRadiusKm?: number;
   maxResults?: number;
 }
 
@@ -33,11 +34,17 @@ export interface MatchedDriverResult {
   totalTrips: number;
   matchedZone: string;
   distanceKm: number;
+  estimatedEtaMinutes: number;
   score: number;
   preferred?: boolean;
 }
 
-function estimateDriverDistanceKm(
+export function estimateDriverEtaMinutes(distanceKm: number): number {
+  const safeDist = Math.max(0.5, Number.isFinite(distanceKm) ? distanceKm : 5);
+  return Math.max(4, Math.round((safeDist / 22) * 60));
+}
+
+export function estimateDriverDistanceKm(
   driver: DriverMatchCandidate,
   pickupZone: string,
   pickupCoords: { lat: number; lng: number },
@@ -78,6 +85,10 @@ function estimateDriverDistanceKm(
 export function matchEligibleDrivers(input: MatchDriversInput): MatchedDriverResult[] {
   const excluded = new Set(input.excludeDriverIds ?? []);
   const maxResults = Math.max(1, Math.min(10, input.maxResults ?? 5));
+  const maxRadiusKm =
+    typeof input.maxRadiusKm === 'number' && Number.isFinite(input.maxRadiusKm)
+      ? Math.max(2, Math.min(50, input.maxRadiusKm))
+      : undefined;
 
   const eligible = input.candidates.filter((d) => {
     if (excluded.has(d.driverId)) return false;
@@ -88,12 +99,16 @@ export function matchEligibleDrivers(input: MatchDriversInput): MatchedDriverRes
     return true;
   });
 
-  const scored: MatchedDriverResult[] = eligible.map((driver) => {
+  const scored: MatchedDriverResult[] = [];
+  for (const driver of eligible) {
     const { distanceKm, matchedZone, exactZoneMatch } = estimateDriverDistanceKm(
       driver,
       input.pickupZone,
       input.pickupCoords,
     );
+    if (maxRadiusKm !== undefined && distanceKm > maxRadiusKm) {
+      continue;
+    }
     const zoneBonus = exactZoneMatch ? 40 : 0;
     const distanceScore = Math.max(0, 30 - distanceKm * 1.6);
     const ratingScore = (driver.averageRating || 4.2) * 4;
@@ -101,7 +116,7 @@ export function matchEligibleDrivers(input: MatchDriversInput): MatchedDriverRes
     const isPreferred = Boolean(input.preferredDriverId && input.preferredDriverId === driver.driverId);
     const preferredBonus = isPreferred ? 100 : 0;
 
-    return {
+    scored.push({
       driverId: driver.driverId,
       fullName: driver.fullName,
       experienceYears: driver.experienceYears,
@@ -109,10 +124,11 @@ export function matchEligibleDrivers(input: MatchDriversInput): MatchedDriverRes
       totalTrips: driver.totalTrips,
       matchedZone,
       distanceKm,
+      estimatedEtaMinutes: estimateDriverEtaMinutes(distanceKm),
       score: Math.round((zoneBonus + distanceScore + ratingScore + expScore + preferredBonus) * 10) / 10,
       ...(isPreferred ? { preferred: true } : {}),
-    };
-  });
+    });
+  }
 
   return scored.sort((a, b) => b.score - a.score).slice(0, maxResults);
 }

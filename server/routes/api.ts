@@ -11,7 +11,7 @@ import {
   searchHyderabadLocations,
   validatePickupWithinServiceAreas,
 } from '../services/locationService.ts';
-import { matchEligibleDrivers } from '../services/matchingEngine.ts';
+import { estimateDriverDistanceKm, matchEligibleDrivers } from '../services/matchingEngine.ts';
 import {
   calculateFareEstimate,
   DEFAULT_HYDERABAD_PRICING_RULES,
@@ -24,13 +24,16 @@ import {
   calculateTripCompletionFare,
   createTripShareToken,
   generateTripOtpChallenge,
-  verifyTripOtpChallenge,
+  registerServerOtpChallenge,
+  verifyTripOtpChallengeWithRegistry,
   verifyTripShareToken,
 } from '../services/tripSafetyService.ts';
 import {
   createRazorpayOrderOnGateway,
   createRazorpayRefundOnGateway,
   getRazorpayConfigStatus,
+  getWebhookTelemetrySummary,
+  recordWebhookTelemetry,
   registerWebhookEventIfNew,
   verifyAndConfirmRazorpayPayment,
   verifyRazorpayWebhookSignature,
@@ -99,6 +102,52 @@ apiRouter.get('/locations/search', estimateLimiter, (req, res) => {
   res.json({ results });
 });
 
+const publicContactSchema = z.object({
+  fullName: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(160),
+  phone: z.string().trim().max(20).optional().default(''),
+  topic: z.enum([
+    'Booking & Service Area',
+    'Corporate / Executive Travel',
+    'Become a Driver Partner',
+    'Billing, Fare or Refund',
+    'Privacy / Data Request',
+  ]),
+  message: z.string().trim().min(10).max(1200),
+});
+
+apiRouter.post('/support/contact', transitionLimiter, (req, res) => {
+  const parsed = publicContactSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Please check your contact enquiry details and try again.',
+        issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      },
+    });
+    return;
+  }
+
+  const stamp = Date.now().toString(36).toUpperCase();
+  const suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const ticketRef = `DM-INQ-${stamp}-${suffix}`;
+  const inquiryId = `inq_${Date.now()}_${suffix.toLowerCase()}`;
+
+  res.status(200).json({
+    validated: true,
+    inquiryId,
+    ticketRef,
+    sanitized: {
+      fullName: parsed.data.fullName,
+      email: parsed.data.email.toLowerCase(),
+      phone: parsed.data.phone,
+      topic: parsed.data.topic,
+      message: parsed.data.message,
+    },
+  });
+});
+
 apiRouter.get('/auth/session', requireFirebaseAuth, (req: AuthenticatedRequest, res) => {
   res.json({
     authenticated: true,
@@ -110,6 +159,18 @@ const estimateSchema = z.object({
   bookingType: z.enum(['hourly', 'one_way', 'round_trip', 'half_day', 'full_day', 'scheduled']),
   durationHours: z.number().min(1).max(24),
   pickupHour24: z.number().int().min(0).max(23).optional(),
+  pickupZone: z.string().trim().max(100).optional(),
+  pickupAddress: z.string().trim().max(300).optional(),
+  isWeekend: z.boolean().optional(),
+  surgeConfig: z
+    .object({
+      surgeEnabled: z.boolean().optional(),
+      peakMorningBonusPercent: z.number().min(0).max(40).optional(),
+      peakEveningBonusPercent: z.number().min(0).max(50).optional(),
+      hitecGachibowliBonusPercent: z.number().min(0).max(40).optional(),
+      maxSurgeMultiplier: z.number().min(1).max(2.5).optional(),
+    })
+    .optional(),
   ruleOverride: z
     .object({
       baseFareInr: z.number().min(0).max(50000).optional(),
@@ -159,6 +220,12 @@ const matchDriversSchema = z.object({
   vehicleTransmission: z.enum(['manual', 'automatic']),
   excludeDriverIds: z.array(z.string().min(1).max(128)).max(50).optional(),
   preferredDriverId: z.string().min(1).max(128).optional(),
+  dispatchConfig: z
+    .object({
+      matchingWindowMinutes: z.number().int().min(1).max(60).optional(),
+      autoDispatchRadiusKm: z.number().min(2).max(50).optional(),
+    })
+    .optional(),
   ruleOverride: z
     .object({
       baseFareInr: z.number().min(0).max(50000).optional(),
@@ -230,11 +297,15 @@ apiRouter.post(
       data.serviceAreas,
     );
 
+    const canOverridePricing =
+      isSuperAdminRequest(req) || hasApiPermission(req, 'manage_pricing');
     const estimate = calculateFareEstimate({
       bookingType: data.bookingType,
       durationHours: data.durationHours,
       pickupHour24: data.pickupHour24,
-      ruleOverride: data.ruleOverride,
+      pickupZone: areaCheck.matchedZone,
+      pickupAddress: data.pickupAddress,
+      ruleOverride: canOverridePricing ? data.ruleOverride : undefined,
     });
 
     if (!areaCheck.supported) {
@@ -249,6 +320,36 @@ apiRouter.post(
       return;
     }
 
+    const excludedSet = new Set(data.excludeDriverIds ?? []);
+    const configuredRadiusKm = data.dispatchConfig?.autoDispatchRadiusKm;
+    const configuredWindowMins = data.dispatchConfig?.matchingWindowMinutes;
+    const rejectionCounts = {
+      excluded: 0,
+      unverified: 0,
+      offline: 0,
+      cityMismatch: 0,
+      transmissionMismatch: 0,
+      outsideRadius: 0,
+    };
+    for (const c of data.candidates) {
+      if (excludedSet.has(c.driverId)) rejectionCounts.excluded += 1;
+      else if (c.verificationStatus !== 'verified') rejectionCounts.unverified += 1;
+      else if (c.availabilityStatus !== 'online') rejectionCounts.offline += 1;
+      else if (c.city.toLowerCase() !== data.city.toLowerCase()) rejectionCounts.cityMismatch += 1;
+      else if (!c.transmissionCapabilities.includes(data.vehicleTransmission)) {
+        rejectionCounts.transmissionMismatch += 1;
+      } else if (configuredRadiusKm !== undefined) {
+        const { distanceKm } = estimateDriverDistanceKm(
+          c,
+          areaCheck.matchedZone,
+          areaCheck.coordinates,
+        );
+        if (distanceKm > configuredRadiusKm) {
+          rejectionCounts.outsideRadius += 1;
+        }
+      }
+    }
+
     const matchedDrivers = matchEligibleDrivers({
       city: data.city,
       pickupZone: areaCheck.matchedZone,
@@ -257,18 +358,38 @@ apiRouter.post(
       candidates: data.candidates,
       excludeDriverIds: data.excludeDriverIds,
       preferredDriverId: data.preferredDriverId,
+      maxRadiusKm: configuredRadiusKm,
       maxResults: 5,
     });
 
     const now = Date.now();
-    const requestTtlMs = data.bookingType === 'scheduled' ? 15 * 60_000 : 120_000;
-    const matchingTtlMs = data.bookingType === 'scheduled' ? 30 * 60_000 : 5 * 60_000;
+    const baseWindowMs = (configuredWindowMins ?? 5) * 60_000;
+    const requestTtlMs =
+      data.bookingType === 'scheduled'
+        ? Math.max(15 * 60_000, baseWindowMs)
+        : Math.max(60_000, Math.min(baseWindowMs, 10 * 60_000));
+    const matchingTtlMs =
+      data.bookingType === 'scheduled' ? Math.max(30 * 60_000, baseWindowMs) : baseWindowMs;
 
     res.json({
       uid: req.authUser?.uid,
       areaCheck,
       estimate,
       matchedDrivers,
+      matchingAudit: {
+        matchedAt: new Date(now).toISOString(),
+        requestedByUid: req.authUser?.uid ?? null,
+        pickupZone: areaCheck.matchedZone,
+        candidateCount: data.candidates.length,
+        eligibleCount: matchedDrivers.length,
+        rejectionCounts,
+        appliedDispatchConfig: {
+          matchingWindowMinutes: configuredWindowMins ?? 5,
+          autoDispatchRadiusKm: configuredRadiusKm ?? null,
+        },
+        pricingRuleSource: canOverridePricing && data.ruleOverride ? 'admin_override' : 'server_authoritative',
+        candidateSource: 'validated_request_snapshot',
+      },
       requestExpiresAtMs: now + requestTtlMs,
       matchingExpiresAtMs: now + matchingTtlMs,
     });
@@ -397,6 +518,21 @@ apiRouter.post(
       return;
     }
 
+    if (
+      (parsed.data.actorRole === 'admin' || parsed.data.actorRole === 'super_admin') &&
+      !isSuperAdminRequest(req) &&
+      !hasApiWorkspaceAccess(req, 'operations') &&
+      !hasApiWorkspaceAccess(req, 'admin')
+    ) {
+      res.status(403).json({
+        error: {
+          code: 'FORBIDDEN',
+          message: 'Authorized staff or Super Admin access is required for privileged booking transitions.',
+        },
+      });
+      return;
+    }
+
     const result = validateBookingTransition(parsed.data);
     res.json({
       ...result,
@@ -435,7 +571,7 @@ const generateOtpSchema = z.object({
   bookingId: z.string().trim().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/),
 });
 
-apiRouter.post('/trips/otp/generate', otpRateLimiter, requireFirebaseAuth, (req, res) => {
+apiRouter.post('/trips/otp/generate', otpRateLimiter, requireFirebaseAuth, (req: AuthenticatedRequest, res) => {
   const parsed = generateOtpSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -445,6 +581,7 @@ apiRouter.post('/trips/otp/generate', otpRateLimiter, requireFirebaseAuth, (req,
   }
 
   const challenge = generateTripOtpChallenge(parsed.data.bookingId);
+  registerServerOtpChallenge(parsed.data.bookingId, req.authUser!.uid, challenge);
   res.json(challenge);
 });
 
@@ -468,7 +605,7 @@ apiRouter.post('/trips/otp/verify', otpRateLimiter, requireFirebaseAuth, (req, r
     return;
   }
 
-  const result = verifyTripOtpChallenge(parsed.data);
+  const result = verifyTripOtpChallengeWithRegistry(parsed.data);
   if (!result.verified) {
     res.status(422).json(result);
     return;
@@ -497,7 +634,7 @@ const completeSummarySchema = z.object({
     .optional(),
 });
 
-apiRouter.post('/trips/complete-summary', transitionLimiter, requireFirebaseAuth, (req, res) => {
+apiRouter.post('/trips/complete-summary', transitionLimiter, requireFirebaseAuth, (req: AuthenticatedRequest, res) => {
   const parsed = completeSummarySchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -506,7 +643,12 @@ apiRouter.post('/trips/complete-summary', transitionLimiter, requireFirebaseAuth
     return;
   }
 
-  const summary = calculateTripCompletionFare(parsed.data);
+  const canOverridePricing =
+    isSuperAdminRequest(req) || hasApiPermission(req, 'manage_pricing');
+  const summary = calculateTripCompletionFare({
+    ...parsed.data,
+    ruleOverride: canOverridePricing ? parsed.data.ruleOverride : undefined,
+  });
   res.json(summary);
 });
 
@@ -515,19 +657,33 @@ const shareTokenSchema = z.object({
   bookingReference: z.string().trim().min(4).max(32),
   city: z.string().trim().min(2).max(64).default('Hyderabad'),
   vehicleSummary: z.string().trim().min(2).max(120),
-  driverName: z.string().trim().min(1).max(100),
-  pickupAddress: z.string().trim().min(4).max(300),
+  driverFirstName: z.string().trim().max(40).optional(),
+  driverName: z.string().trim().max(100).optional(),
+  pickupArea: z.string().trim().max(64).optional(),
+  pickupAddress: z.string().trim().max(300).optional(),
+  destinationArea: z.string().trim().max(64).optional(),
   destinationAddress: z.string().trim().max(300).optional(),
   bookingStatus: z.string().trim().min(2).max(40),
   etaMinutes: z.number().min(0).max(600).optional(),
-  sharedByName: z.string().trim().max(100).optional(),
 });
 
-apiRouter.post('/trips/share-token', estimateLimiter, requireFirebaseAuth, (req, res) => {
+const TERMINAL_UNSHAREABLE_STATUSES = new Set(['cancelled', 'expired', 'rejected', 'refunded']);
+
+apiRouter.post('/trips/share-token', estimateLimiter, requireFirebaseAuth, (req: AuthenticatedRequest, res) => {
   const parsed = shareTokenSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
       error: { code: 'VALIDATION_ERROR', message: 'Invalid trip sharing payload.' },
+    });
+    return;
+  }
+
+  if (TERMINAL_UNSHAREABLE_STATUSES.has(parsed.data.bookingStatus.toLowerCase())) {
+    res.status(422).json({
+      error: {
+        code: 'BOOKING_NOT_SHAREABLE',
+        message: 'Safe trip sharing links cannot be generated for cancelled, expired, rejected, or refunded bookings.',
+      },
     });
     return;
   }
@@ -596,6 +752,8 @@ apiRouter.post(
     }
 
     try {
+      const canOverridePricing =
+        isSuperAdminRequest(req) || hasApiPermission(req, 'manage_pricing');
       const result = await createRazorpayOrderOnGateway({
         bookingId: parsed.data.bookingId,
         bookingReference: parsed.data.bookingReference,
@@ -603,7 +761,7 @@ apiRouter.post(
         bookingType: parsed.data.bookingType,
         billableHours: parsed.data.billableHours,
         pickupHour24: parsed.data.pickupHour24,
-        ruleOverride: parsed.data.ruleOverride,
+        ruleOverride: canOverridePricing ? parsed.data.ruleOverride : undefined,
         customerId: req.authUser!.uid,
       });
 
@@ -699,13 +857,20 @@ apiRouter.post('/payments/razorpay/webhook', estimateLimiter, (req, res) => {
   const dedupeKey = headerEventId || `${eventName}:${gatewayOrderId}:${gatewayPaymentId}`;
 
   const isNew = registerWebhookEventIfNew(dedupeKey);
+  const statusStr = String(paymentEntity.status ?? refundEntity.status ?? '');
+  recordWebhookTelemetry({
+    event: eventName,
+    status: statusStr || 'received',
+    duplicate: !isNew,
+    receivedAt: new Date().toISOString(),
+  });
   res.json({
     received: true,
     duplicate: !isNew,
     event: eventName,
     gatewayOrderId,
     gatewayPaymentId,
-    status: String(paymentEntity.status ?? refundEntity.status ?? ''),
+    status: statusStr,
   });
 });
 
@@ -851,7 +1016,10 @@ apiRouter.get(
         secretExposureProtection: 'masked_booleans_only',
         adminAuthMode: 'unified_rbac_token_verified',
         webhookHmacEnforced: webhookSecretConfigured,
+        pricingAuthority: 'server_authoritative',
+        otpReplayProtection: 'registry_backed',
       },
+      webhooks: getWebhookTelemetrySummary(),
       timestamp: new Date().toISOString(),
     });
   },

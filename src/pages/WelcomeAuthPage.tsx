@@ -1122,9 +1122,9 @@ export function WelcomeAuthPage() {
                     /* Case D: Verified User — Portal Launcher or Role Onboarding */
                     <div className="mt-5 space-y-5">
                       {isAdmin ? (
-                        <div className="p-4 rounded-xl bg-[#F5F7FA] border border-slate-200 space-y-3">
+                        <div className="p-4 rounded-xl bg-[#F6F4EF] border border-[#14243A]/12 space-y-3">
                           <div>
-                            <p className="text-sm font-semibold text-[#14243A] font-display">
+                            <p style={{ fontFamily: 'var(--font-editorial)' }} className="text-base font-medium text-[#14243A]">
                               Authorized Enterprise Workspaces
                             </p>
                             <p className="text-xs text-[#68778A] mt-0.5">

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { evaluateRescheduleEligibility } from '../utils/bookingPolicy';
 import {
   Award,
   Bell,
@@ -11,6 +12,7 @@ import {
   FileText,
   Flag,
   Heart,
+  HeartHandshake,
   History,
   Home,
   LifeBuoy,
@@ -40,9 +42,12 @@ import {
   createCustomerVehicle,
   createEmergencyIncident,
   createRazorpayOrderForBooking,
+  createRecurringBooking,
   createSupportTicket,
   deleteCustomerVehicle,
+  deleteRecurringBooking,
   downloadBookingReceiptHtml,
+  downloadCustomerTripsAndInvoicesCsv,
   estimateFareFromServer,
   expireCustomerBooking,
   fetchCustomerBookingOtp,
@@ -55,8 +60,10 @@ import {
   listBookingEvents,
   listBookingRequestsForCustomer,
   listCustomerDriverCircle,
+  listCustomerDriverTips,
   listCustomerFavoriteDrivers,
   listCustomerPayments,
+  listCustomerRecurringBookings,
   listCustomerRefunds,
   listCustomerReviews,
   listCustomerVehicles,
@@ -68,23 +75,28 @@ import {
   listUserSupportTickets,
   listVerifiedDriversForDirectory,
   loadRazorpayCheckoutScript,
+  markAllNotificationsRead,
   markBookingPaymentFailed,
   markNotificationRead,
   removeDriverFromCircle,
   removeFavoriteDriver,
   reportDriverReview,
+  rescheduleCustomerBooking,
   requestBookingRefund,
   retryBookingMatching,
   saveDriverToCircle,
   searchPickupLocations,
   submitBookingReview,
+  submitDriverTip,
   subscribeCustomerBookings,
   subscribeDriverLocation,
   subscribeUserNotifications,
   updateCustomerEmergencyContact,
   updateCustomerProfile,
   updateCustomerVehicle,
+  updateRecurringBooking,
   verifyAndRecordBookingPayment,
+  type CreateRecurringBookingInput,
   type ServerTripAccountingSummary,
 } from '../services/firestore';
 import { computeDriverRatingSummary } from '../../server/services/reportingService';
@@ -95,6 +107,11 @@ import {
   showBrowserPushNotification,
 } from '../services/geolocation';
 import { CustomerLiveTrackingPanel } from '../components/customer/CustomerLiveTrackingPanel';
+import { RecurringBookingsCard } from '../components/customer/RecurringBookingsCard';
+import { TipChauffeurModal } from '../components/customer/TipChauffeurModal';
+import { NotificationCenterPanel } from '../components/notifications/NotificationCenterPanel';
+import { TripQuickMessages } from '../components/trip/TripQuickMessages';
+import { computeNextOccurrenceDate } from '../utils/recurringBookings';
 import {
   DriverProfileCard,
   VerifiedTrustBadge,
@@ -112,6 +129,7 @@ import type {
   DriverCircleMemberRecord,
   DriverLocationRecord,
   DriverProfile,
+  DriverTipRecord,
   EmergencyIncidentType,
   EmergencySeverity,
   FareEstimateBreakdown,
@@ -123,6 +141,7 @@ import type {
   PortalWorkspaceId,
   PricingRule,
   PromotionalCampaign,
+  RecurringBookingRecord,
   RefundRecord,
   ReviewRecord,
   ServiceArea,
@@ -245,6 +264,12 @@ export function CustomerDashboard() {
   } | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
+  // Reschedule upcoming booking modal
+  const [rescheduleTarget, setRescheduleTarget] = useState<BookingRecord | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [rescheduleTime, setRescheduleTime] = useState('');
+  const [rescheduling, setRescheduling] = useState(false);
+
   const [sosModalOpen, setSosModalOpen] = useState(false);
 
   // Customer Profile & Saved Addresses Editor
@@ -325,6 +350,9 @@ export function CustomerDashboard() {
   const [customerReviews, setCustomerReviews] = useState<ReviewRecord[]>([]);
   const [publishedReviews, setPublishedReviews] = useState<ReviewRecord[]>([]);
   const [promoCampaigns, setPromoCampaigns] = useState<PromotionalCampaign[]>([]);
+  const [recurringBookings, setRecurringBookings] = useState<RecurringBookingRecord[]>([]);
+  const [driverTips, setDriverTips] = useState<DriverTipRecord[]>([]);
+  const [tipTarget, setTipTarget] = useState<BookingRecord | null>(null);
   const [systemSettings, setSystemSettings] = useState<SystemSettingsRecord | null>(null);
 
   const [preferredDriver, setPreferredDriver] = useState<{
@@ -383,6 +411,8 @@ export function CustomerDashboard() {
         custRevs,
         pubRevs,
         promos,
+        recurringList,
+        tipList,
         sysCfg,
       ] = await Promise.all([
         fetchCustomerProfile(uid),
@@ -400,6 +430,8 @@ export function CustomerDashboard() {
         listCustomerReviews(uid),
         listPublishedReviews(),
         listPromotionalCampaigns(true),
+        listCustomerRecurringBookings(uid).catch(() => [] as RecurringBookingRecord[]),
+        listCustomerDriverTips(uid).catch(() => [] as DriverTipRecord[]),
         fetchSystemSettings(),
       ]);
       setCustomerProfile(cust);
@@ -417,6 +449,8 @@ export function CustomerDashboard() {
       setCustomerReviews(custRevs);
       setPublishedReviews(pubRevs);
       setPromoCampaigns(promos);
+      setRecurringBookings(recurringList);
+      setDriverTips(tipList);
       setSystemSettings(sysCfg);
       if (cust) {
         setProfName(cust.fullName);
@@ -700,16 +734,33 @@ export function CustomerDashboard() {
     [pricingRules, bookingType],
   );
 
-  // Live server-side fare estimate using active pricing rule
+  // Live server-side fare estimate using active pricing rule & dynamic Hyderabad surge
   useEffect(() => {
     let active = true;
     const hour24 = Number(pickupTime.split(':')[0] || '10');
+    const parsedDate = bookingDate ? new Date(`${bookingDate}T12:00:00`) : null;
+    const isWeekend =
+      parsedDate && !Number.isNaN(parsedDate.getTime())
+        ? parsedDate.getDay() === 0 || parsedDate.getDay() === 6
+        : false;
     setEstimating(true);
     estimateFareFromServer({
       bookingType,
       durationHours,
       pickupHour24: Number.isNaN(hour24) ? 10 : hour24,
+      pickupZone: pickupArea || undefined,
+      pickupAddress: pickupAddress || undefined,
+      isWeekend,
       ruleOverride: activePricingRule,
+      surgeConfig: systemSettings
+        ? {
+            surgeEnabled: systemSettings.surgeEnabled,
+            peakMorningBonusPercent: systemSettings.peakMorningBonusPercent,
+            peakEveningBonusPercent: systemSettings.peakEveningBonusPercent,
+            hitecGachibowliBonusPercent: systemSettings.hitecGachibowliBonusPercent,
+            maxSurgeMultiplier: systemSettings.maxSurgeMultiplier,
+          }
+        : undefined,
     })
       .then((res) => {
         if (active) setEstimate(res);
@@ -723,7 +774,7 @@ export function CustomerDashboard() {
     return () => {
       active = false;
     };
-  }, [bookingType, durationHours, pickupTime, activePricingRule]);
+  }, [bookingType, durationHours, pickupTime, bookingDate, pickupArea, pickupAddress, activePricingRule, systemSettings]);
 
   const openAddVehicleModal = () => {
     setEditingVehicleId(null);
@@ -987,8 +1038,12 @@ export function CustomerDashboard() {
       setBookingNotice(
         `Thank you! Submitted ${created.rating}★ review for ${created.driverName}.`,
       );
+      const reviewedBooking = reviewTarget;
       setReviewTarget(null);
       setReviewComment('');
+      if (!driverTips.some((t) => t.bookingId === reviewedBooking.bookingId)) {
+        setTipTarget(reviewedBooking);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not submit review.');
     } finally {
@@ -1061,6 +1116,31 @@ export function CustomerDashboard() {
       setError(err instanceof Error ? err.message : 'Failed to load booking timeline.');
     } finally {
       setDetailLoading(false);
+    }
+  };
+
+  const openRescheduleModal = (booking: BookingRecord) => {
+    setRescheduleTarget(booking);
+    setRescheduleDate(booking.bookingDate);
+    setRescheduleTime(booking.pickupTime);
+    setError(null);
+  };
+
+  const handleConfirmReschedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rescheduleTarget) return;
+    setError(null);
+    setRescheduling(true);
+    try {
+      await rescheduleCustomerBooking(rescheduleTarget, rescheduleDate, rescheduleTime);
+      setBookingNotice(
+        `Booking ${rescheduleTarget.bookingReference} rescheduled to ${rescheduleDate} at ${rescheduleTime}.`,
+      );
+      setRescheduleTarget(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not reschedule booking.');
+    } finally {
+      setRescheduling(false);
     }
   };
 
@@ -1589,6 +1669,14 @@ export function CustomerDashboard() {
                     savingHandover={savingHandover}
                     onConfirmHandover={(b) => void handleConfirmCustomerHandover(b)}
                   />
+                    <div className="mt-4">
+                      <TripQuickMessages
+                        booking={activeTrackableBooking}
+                        currentUid={uid}
+                        role="customer"
+                        senderLabel={customerProfile?.fullName || userProfile?.fullName || 'Customer'}
+                      />
+                    </div>
                   </div>
                 ) : null}
 
@@ -1947,14 +2035,16 @@ export function CustomerDashboard() {
                     </div>
 
                     {promoCampaigns.length > 0 ? (
-                      <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 flex items-center gap-2 text-xs text-[#14243A]">
-                        <Sparkles className="w-4 h-4 text-[#12A89D] shrink-0" />
+                      <div className="p-3.5 rounded-xl bg-[#F6F2E9]/85 border border-[#C5A46D]/40 flex items-center gap-2.5 text-xs text-[#14243A]">
+                        <Sparkles className="w-4 h-4 text-[#8C6A30] shrink-0" />
                         <span>
                           Active Hyderabad offers:{' '}
-                          {promoCampaigns
-                            .slice(0, 2)
-                            .map((p) => `${p.code} (${p.discountPercent}% off up to ₹${p.maxDiscountInr})`)
-                            .join(' · ')}
+                          <span className="font-medium">
+                            {promoCampaigns
+                              .slice(0, 2)
+                              .map((p) => `${p.code} (${p.discountPercent}% off up to ₹${p.maxDiscountInr})`)
+                              .join(' · ')}
+                          </span>
                         </span>
                       </div>
                     ) : null}
@@ -1973,11 +2063,14 @@ export function CustomerDashboard() {
                 {/* Right Column: Server Fare Estimate & Account Snapshot */}
                 <div className="lg:col-span-5 space-y-6">
                   <Card>
-                    <h2 className="text-base font-semibold text-[#14243A]">
-                      Server-Verified Fare Estimate
+                    <h2
+                      style={{ fontFamily: 'var(--font-editorial)' }}
+                      className="text-lg font-medium text-[#14243A]"
+                    >
+                      Fare Estimate Summary
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Calculated live by `/api/pricing/estimate` · Hyderabad rules
+                    <p className="text-xs text-[#68778A] mt-0.5">
+                      Calculated live from active Hyderabad fare rules
                     </p>
 
                     {estimating && !estimate ? (
@@ -2004,6 +2097,21 @@ export function CustomerDashboard() {
                             <span className="font-mono tabular-nums">
                               {formatInr(estimate.nightSurchargeInr)}
                             </span>
+                          </div>
+                        ) : null}
+                        {(estimate.surgeSurchargeInr ?? 0) > 0 ? (
+                          <div className="rounded-lg bg-[#F6F4EF] border border-[#C5A46D]/40 px-3 py-2 space-y-1">
+                            <div className="flex justify-between text-[#8C6A30] font-medium">
+                              <span>
+                                Dynamic Surge ({estimate.surgeMultiplier?.toFixed(2)}×)
+                              </span>
+                              <span className="font-mono tabular-nums">
+                                {formatInr(estimate.surgeSurchargeInr ?? 0)}
+                              </span>
+                            </div>
+                            {estimate.surgeReason ? (
+                              <p className="text-[11px] text-[#68778A]">{estimate.surgeReason}</p>
+                            ) : null}
                           </div>
                         ) : null}
                         <div className="flex justify-between text-slate-600">
@@ -2033,7 +2141,7 @@ export function CustomerDashboard() {
 
                   <Card>
                     <div className="flex items-center justify-between mb-3">
-                      <h2 className="text-base font-semibold text-[#14243A]">
+                      <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                         Recent Bookings
                       </h2>
                       <button
@@ -2078,16 +2186,32 @@ export function CustomerDashboard() {
 
             {tab === 'bookings' ? (
               <div className="space-y-5">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div>
                     <h1 className="text-xl font-bold text-[#14243A]">Booking History & Matching</h1>
                     <p className="text-sm text-slate-500">
-                      Live GPS tracking, driver assignments, and server-verified cancellations
+                      Live GPS tracking, driver assignments, CSV invoice exports, and server-verified cancellations
                     </p>
                   </div>
-                  <Button size="sm" onClick={() => setTab('home')}>
-                    New Booking
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={bookings.length === 0}
+                      onClick={() => {
+                        downloadCustomerTripsAndInvoicesCsv(bookings, payments);
+                        setBookingNotice(
+                          `Exported ${bookings.length} trip summary & invoice record(s) as CSV.`,
+                        );
+                      }}
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Export CSV
+                    </Button>
+                    <Button size="sm" onClick={() => setTab('home')}>
+                      New Booking
+                    </Button>
+                  </div>
                 </div>
 
                 {activeTrackableBooking ? (
@@ -2121,6 +2245,92 @@ export function CustomerDashboard() {
                     compact
                   />
                 ) : null}
+
+                <RecurringBookingsCard
+                  schedules={recurringBookings}
+                  vehicles={vehicles}
+                  favoriteDrivers={favoriteDrivers}
+                  defaultAddress={customerProfile?.defaultAddress || ''}
+                  onCreate={async (vehicle: CustomerVehicle, input: CreateRecurringBookingInput) => {
+                    const created = await createRecurringBooking(uid, vehicle, input);
+                    setRecurringBookings((prev) =>
+                      [...prev, created].sort((a, b) => a.nextRunDate.localeCompare(b.nextRunDate)),
+                    );
+                    setBookingNotice(`Saved recurring schedule "${created.label}" starting ${created.nextRunDate}.`);
+                  }}
+                  onToggleStatus={async (schedule) => {
+                    const nextStatus = schedule.status === 'active' ? 'paused' : 'active';
+                    await updateRecurringBooking(schedule.scheduleId, { status: nextStatus });
+                    setRecurringBookings((prev) =>
+                      prev.map((s) =>
+                        s.scheduleId === schedule.scheduleId ? { ...s, status: nextStatus } : s,
+                      ),
+                    );
+                  }}
+                  onBookNextSlot={async (schedule) => {
+                    const vehicle = vehicles.find((v) => v.vehicleId === schedule.vehicleId);
+                    if (!vehicle) {
+                      throw new Error('The vehicle linked to this schedule was removed from your garage.');
+                    }
+                    const ruleForType =
+                      pricingRules.find((r) => r.bookingType === schedule.bookingType && r.active) ??
+                      activePricingRule;
+                    const result = await createAndDispatchBooking(
+                      uid,
+                      vehicle,
+                      {
+                        vehicleId: vehicle.vehicleId,
+                        bookingType: schedule.bookingType,
+                        pickupAddress: schedule.pickupAddress,
+                        pickupArea: schedule.pickupArea || 'Hyderabad',
+                        destinationAddress: schedule.destinationAddress,
+                        bookingDate: schedule.nextRunDate,
+                        pickupTime: schedule.pickupTime,
+                        estimatedDurationHours: schedule.estimatedDurationHours,
+                        specialInstructions: schedule.specialInstructions,
+                        ...(schedule.preferredDriverId
+                          ? {
+                              preferredDriverId: schedule.preferredDriverId,
+                              preferredDriverName: schedule.preferredDriverName,
+                            }
+                          : {}),
+                      },
+                      serviceAreas,
+                      ruleForType,
+                    );
+                    const nextRunDate = computeNextOccurrenceDate(
+                      schedule.daysOfWeek,
+                      schedule.nextRunDate,
+                      false,
+                    );
+                    await updateRecurringBooking(schedule.scheduleId, {
+                      nextRunDate,
+                      lastBookedBookingId: result.booking.bookingId,
+                      lastBookedAtMs: Date.now(),
+                    });
+                    setRecurringBookings((prev) =>
+                      prev
+                        .map((s) =>
+                          s.scheduleId === schedule.scheduleId
+                            ? {
+                                ...s,
+                                nextRunDate,
+                                lastBookedBookingId: result.booking.bookingId,
+                                lastBookedAtMs: Date.now(),
+                              }
+                            : s,
+                        )
+                        .sort((a, b) => a.nextRunDate.localeCompare(b.nextRunDate)),
+                    );
+                    setBookingNotice(
+                      `Dispatched ${result.booking.bookingReference} for ${schedule.label} (${schedule.nextRunDate}). Next slot updated to ${nextRunDate}.`,
+                    );
+                  }}
+                  onDelete={async (scheduleId) => {
+                    await deleteRecurringBooking(scheduleId);
+                    setRecurringBookings((prev) => prev.filter((s) => s.scheduleId !== scheduleId));
+                  }}
+                />
 
                 {bookings.length === 0 ? (
                   <EmptyState
@@ -2172,7 +2382,7 @@ export function CustomerDashboard() {
                   return (
                     <div className="space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex flex-wrap gap-1 p-1 bg-[#F5F7FA] border border-slate-200 rounded-lg">
+                        <div className="flex flex-wrap gap-1 p-1 bg-[#F6F4EF] border border-[#14243A]/10 rounded-lg">
                           {(
                             [
                               ['all', `All (${bookings.length})`],
@@ -2259,11 +2469,18 @@ export function CustomerDashboard() {
                                 Assigned Chauffeur: {b.assignedDriverName}
                               </p>
                             ) : canRetry ? (
-                              <p className="text-xs text-amber-800 mt-2 tabular-nums">
-                                {remainingSec !== null && remainingSec > 0
-                                  ? `Searching online drivers (${Math.floor(remainingSec / 60)}m ${remainingSec % 60}s left)`
-                                  : 'Matching window elapsed — retry dispatch or mark expired'}
-                              </p>
+                              <div className="mt-2 space-y-1.5">
+                                {b.bookingStatus === 'matching' && b.cancellationReason ? (
+                                  <p className="text-xs rounded-lg bg-[#F6F4EF] border border-[#C5A46D]/40 text-[#14243A] px-2.5 py-1.5">
+                                    Re-matching after driver release: {b.cancellationReason}
+                                  </p>
+                                ) : null}
+                                <p className="text-xs text-amber-800 tabular-nums">
+                                  {remainingSec !== null && remainingSec > 0
+                                    ? `Searching online drivers (${Math.floor(remainingSec / 60)}m ${remainingSec % 60}s left)`
+                                    : 'Matching window elapsed — retry dispatch or mark expired'}
+                                </p>
+                              </div>
                             ) : null}
                           </div>
                           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
@@ -2327,25 +2544,47 @@ export function CustomerDashboard() {
                                   const existingRev = customerReviews.find(
                                     (r) => r.bookingId === b.bookingId,
                                   );
-                                  return existingRev ? (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
-                                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
-                                      Rated {existingRev.rating}/5
-                                    </span>
-                                  ) : (
-                                    <Button
-                                      variant="accent"
-                                      size="sm"
-                                      onClick={() => {
-                                        setReviewTarget(b);
-                                        setReviewRating(5);
-                                        setReviewTags(['Punctual', 'Smooth Driving']);
-                                        setReviewComment('');
-                                      }}
-                                    >
-                                      <Star className="w-3.5 h-3.5" />
-                                      Rate Driver
-                                    </Button>
+                                  const existingTip = driverTips.find(
+                                    (t) => t.bookingId === b.bookingId,
+                                  );
+                                  return (
+                                    <>
+                                      {existingRev ? (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
+                                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                                          Rated {existingRev.rating}/5
+                                        </span>
+                                      ) : (
+                                        <Button
+                                          variant="accent"
+                                          size="sm"
+                                          onClick={() => {
+                                            setReviewTarget(b);
+                                            setReviewRating(5);
+                                            setReviewTags(['Punctual', 'Smooth Driving']);
+                                            setReviewComment('');
+                                          }}
+                                        >
+                                          <Star className="w-3.5 h-3.5" />
+                                          Rate Driver
+                                        </Button>
+                                      )}
+                                      {existingTip ? (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F6F4EF] border border-[#C5A46D]/45 text-[#8C6A30] text-xs font-semibold tabular-nums">
+                                          <HeartHandshake className="w-3.5 h-3.5" />
+                                          Tipped {formatInr(existingTip.amountInr)}
+                                        </span>
+                                      ) : (
+                                        <Button
+                                          variant="secondary"
+                                          size="sm"
+                                          onClick={() => setTipTarget(b)}
+                                        >
+                                          <HeartHandshake className="w-3.5 h-3.5 text-[#8C6A30]" />
+                                          Tip Driver
+                                        </Button>
+                                      )}
+                                    </>
                                   );
                                 })()
                               ) : null}
@@ -2381,6 +2620,18 @@ export function CustomerDashboard() {
                                   onClick={() => void handleExpireBooking(b)}
                                 >
                                   Mark Expired
+                                </Button>
+                              ) : null}
+                              {['requested', 'matching', 'accepted', 'driver_arriving'].includes(
+                                b.bookingStatus,
+                              ) ? (
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() => openRescheduleModal(b)}
+                                >
+                                  <CalendarClock className="w-3.5 h-3.5" />
+                                  Reschedule
                                 </Button>
                               ) : null}
                               {canCancel ? (
@@ -2456,7 +2707,7 @@ export function CustomerDashboard() {
                 <Card>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <div>
-                      <h2 className="text-base font-semibold text-[#14243A]">
+                      <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                         Payments, Receipts & Refunds
                       </h2>
                       <p className="text-xs text-slate-500">
@@ -2679,7 +2930,7 @@ export function CustomerDashboard() {
                         <Users className="w-4 h-4" />
                       </div>
                       <div>
-                        <h2 className="text-base font-semibold text-[#14243A]">
+                        <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                           My Driver Circle ({driverCircle.length})
                         </h2>
                         <p className="text-xs text-slate-500">
@@ -2777,7 +3028,7 @@ export function CustomerDashboard() {
                       <Heart className="w-4 h-4 fill-rose-500" />
                     </div>
                     <div>
-                      <h2 className="text-base font-semibold text-[#14243A]">
+                      <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                         Favourite Drivers ({favoriteDrivers.length})
                       </h2>
                       <p className="text-xs text-slate-500">
@@ -2854,7 +3105,7 @@ export function CustomerDashboard() {
                         <Award className="w-4 h-4" />
                       </div>
                       <div>
-                        <h2 className="text-base font-semibold text-[#14243A]">
+                        <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                           Verified Hyderabad Chauffeur Directory ({verifiedDrivers.length})
                         </h2>
                         <p className="text-xs text-slate-500">
@@ -3052,7 +3303,7 @@ export function CustomerDashboard() {
                 <Card className="lg:col-span-7">
                   <div className="flex items-center justify-between gap-4">
                     <div>
-                      <h2 className="text-lg font-bold text-[#14243A]">
+                      <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                         Customer Profile & Saved Addresses
                       </h2>
                       <p className="text-xs text-slate-500 mt-0.5">
@@ -3181,7 +3432,7 @@ export function CustomerDashboard() {
 
                 <div className="lg:col-span-5 space-y-6">
                   <Card>
-                    <h2 className="text-lg font-bold text-[#14243A]">
+                    <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                       Emergency Family Contact (SOS)
                     </h2>
                     <p className="text-xs text-slate-500 mt-1">
@@ -3223,10 +3474,27 @@ export function CustomerDashboard() {
                     </form>
                   </Card>
 
-                  <Card>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h2 className="text-base font-semibold text-[#14243A]">Notifications</h2>
-                      {pushPerm === 'default' ? (
+                  <NotificationCenterPanel
+                    notifications={notifications}
+                    onMarkRead={async (notificationId) => {
+                      await markNotificationRead(notificationId);
+                      setNotifications((prev) =>
+                        prev.map((item) =>
+                          item.notificationId === notificationId ? { ...item, read: true } : item,
+                        ),
+                      );
+                    }}
+                    onMarkAllRead={async (unreadIds) => {
+                      await markAllNotificationsRead(unreadIds);
+                      const idSet = new Set(unreadIds);
+                      setNotifications((prev) =>
+                        prev.map((item) =>
+                          idSet.has(item.notificationId) ? { ...item, read: true } : item,
+                        ),
+                      );
+                    }}
+                    pushAction={
+                      pushPerm === 'default' ? (
                         <Button
                           size="sm"
                           variant="secondary"
@@ -3237,47 +3505,13 @@ export function CustomerDashboard() {
                         </Button>
                       ) : pushPerm === 'granted' ? (
                         <span className="text-xs font-medium text-[#12A89D]">Push Alerts Enabled</span>
-                      ) : null}
-                    </div>
-                    {notifications.length === 0 ? (
-                      <p className="text-sm text-slate-500 mt-2">No account alerts yet.</p>
-                    ) : (
-                      <div className="divide-y divide-slate-100 mt-2">
-                        {notifications.slice(0, 5).map((n) => (
-                          <div key={n.notificationId} className="py-3 flex items-start justify-between gap-3">
-                            <div>
-                              <p className="text-sm font-medium text-slate-900">{n.title}</p>
-                              <p className="text-xs text-slate-600 mt-0.5">{n.body}</p>
-                            </div>
-                            {!n.read ? (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() =>
-                                  void markNotificationRead(n.notificationId).then(() =>
-                                    setNotifications((prev) =>
-                                      prev.map((item) =>
-                                        item.notificationId === n.notificationId
-                                          ? { ...item, read: true }
-                                          : item,
-                                      ),
-                                    ),
-                                  )
-                                }
-                              >
-                                <Bell className="w-3.5 h-3.5" />
-                                Read
-                              </Button>
-                            ) : null}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </Card>
+                      ) : null
+                    }
+                  />
 
                   <Card>
                     <div className="flex items-center justify-between gap-2 mb-2">
-                      <h2 className="text-base font-semibold text-[#14243A]">
+                      <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                         Support & Safety Tickets
                       </h2>
                       <Button
@@ -3605,6 +3839,81 @@ export function CustomerDashboard() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(rescheduleTarget)}
+        title={`Reschedule Booking ${rescheduleTarget?.bookingReference ?? ''}`}
+        onClose={() => setRescheduleTarget(null)}
+      >
+        {(() => {
+          const eligibility = rescheduleTarget
+            ? evaluateRescheduleEligibility(rescheduleTarget)
+            : { allowed: false, minutesUntilPickup: null };
+          return (
+            <form onSubmit={handleConfirmReschedule} className="space-y-4">
+              <div className="p-3.5 rounded-xl bg-[#F6F4EF] border border-[#14243A]/10 text-xs text-[#172B43] space-y-1">
+                <p className="font-semibold text-[#14243A]">{rescheduleTarget?.vehicleSummary}</p>
+                <p className="text-[#68778A]">
+                  Current slot: {rescheduleTarget?.bookingDate} at {rescheduleTarget?.pickupTime}
+                </p>
+                <p className="text-[#68778A]">
+                  Policy: Free rescheduling is available up to 2 hours before scheduled pickup.
+                </p>
+                {rescheduleTarget?.assignedDriverName ? (
+                  <p className="text-[#12A89D] font-medium">
+                    Assigned driver {rescheduleTarget.assignedDriverName} will be notified immediately.
+                  </p>
+                ) : null}
+              </div>
+              {!eligibility.allowed && eligibility.reason ? (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  {eligibility.reason}
+                </div>
+              ) : null}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#14243A] mb-1">
+                    New Pickup Date
+                  </label>
+                  <input
+                    required
+                    type="date"
+                    disabled={!eligibility.allowed}
+                    value={rescheduleDate}
+                    onChange={(e) => setRescheduleDate(e.target.value)}
+                    className="w-full h-11 px-3.5 rounded-xl border border-[#14243A]/15 text-sm bg-white disabled:bg-slate-50 disabled:text-slate-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#14243A] mb-1">
+                    New Pickup Time
+                  </label>
+                  <input
+                    required
+                    type="time"
+                    disabled={!eligibility.allowed}
+                    value={rescheduleTime}
+                    onChange={(e) => setRescheduleTime(e.target.value)}
+                    className="w-full h-11 px-3.5 rounded-xl border border-[#14243A]/15 text-sm bg-white disabled:bg-slate-50 disabled:text-slate-400"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-3 pt-2">
+                <Button type="button" variant="secondary" onClick={() => setRescheduleTarget(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={rescheduling || !eligibility.allowed}
+                >
+                  {rescheduling ? 'Saving...' : 'Confirm New Time'}
+                </Button>
+              </div>
+            </form>
+          );
+        })()}
       </Modal>
 
       <Modal
@@ -3970,6 +4279,24 @@ export function CustomerDashboard() {
           </form>
         ) : null}
       </Modal>
+
+      {/* Digital Tip Modal (after trip completion or review) */}
+      <TipChauffeurModal
+        booking={tipTarget}
+        onClose={() => setTipTarget(null)}
+        onSubmit={async (booking, amountInr, note) => {
+          const created = await submitDriverTip(
+            booking,
+            customerProfile?.fullName || userProfile?.fullName || 'DriveMithra Customer',
+            amountInr,
+            note,
+          );
+          setDriverTips((prev) => [created, ...prev.filter((t) => t.bookingId !== booking.bookingId)]);
+          setBookingNotice(
+            `Recorded ${formatInr(created.amountInr)} digital tip for ${created.driverName}. Thank you!`,
+          );
+        }}
+      />
 
       {/* Rate & Review Chauffeur Modal */}
       <Modal

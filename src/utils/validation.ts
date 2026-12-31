@@ -101,6 +101,11 @@ export const systemSettingsSchema = z.object({
   supportHelpline: z.string().trim().min(6).max(32),
   allowNewRegistrations: z.boolean(),
   maintenanceNotice: z.string().trim().max(300),
+  surgeEnabled: z.boolean().optional(),
+  peakMorningBonusPercent: z.number().min(0).max(40).optional(),
+  peakEveningBonusPercent: z.number().min(0).max(50).optional(),
+  hitecGachibowliBonusPercent: z.number().min(0).max(40).optional(),
+  maxSurgeMultiplier: z.number().min(1).max(2.5).optional(),
 });
 
 export const pricingRuleUpdateSchema = z.object({

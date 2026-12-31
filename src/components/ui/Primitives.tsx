@@ -31,7 +31,7 @@ export function Button({
     'inline-flex items-center justify-center gap-2 font-medium rounded-lg transition-all duration-150 active:scale-[0.985] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12A89D] disabled:opacity-50 disabled:pointer-events-none cursor-pointer';
   const variants: Record<NonNullable<ButtonProps['variant']>, string> = {
     primary: 'bg-[#14243A] text-white hover:bg-[#1D324F]',
-    secondary: 'bg-white text-[#172B43] border border-slate-200 hover:bg-slate-50',
+    secondary: 'bg-white text-[#172B43] border border-[#14243A]/15 hover:bg-[#F6F4EF]',
     accent: 'bg-[#12A89D] text-white hover:bg-[#0E8B82]',
     ghost: 'text-[#68778A] hover:text-[#172B43] hover:bg-slate-100',
     danger: 'bg-[#D64C4C] text-white hover:bg-[#B83B3B]',
@@ -57,7 +57,7 @@ export function Card({
   className?: string;
 }) {
   return (
-    <div className={`bg-white border border-slate-200 rounded-xl p-5 ${className}`}>
+    <div className={`bg-white border border-[#14243A]/10 rounded-xl p-5 shadow-[0_1px_2px_rgba(20,36,58,0.03)] ${className}`}>
       {children}
     </div>
   );
@@ -73,22 +73,23 @@ export function KpiCard({
   label: string;
   value: string | number;
   subtext?: string;
-  tone?: 'default' | 'teal' | 'success' | 'warning' | 'danger';
+  tone?: 'default' | 'teal' | 'gold' | 'success' | 'warning' | 'danger';
   icon?: React.ReactNode;
 }) {
   const valueColors: Record<typeof tone, string> = {
     default: 'text-[#14243A]',
     teal: 'text-[#0E8B82]',
+    gold: 'text-[#8C6A30]',
     success: 'text-[#16865B]',
     warning: 'text-[#B57A16]',
     danger: 'text-[#D64C4C]',
   };
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between gap-2 transition-all duration-200 hover:border-slate-300 hover:shadow-sm animate-card-reveal">
+    <div className="bg-white border border-[#14243A]/10 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-2 transition-all duration-200 hover:border-[#C5A46D]/50 hover:shadow-[0_4px_14px_rgba(20,36,58,0.06)] animate-card-reveal">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-medium text-[#68778A] truncate">{label}</p>
-        {icon ? <span className="text-[#68778A] shrink-0">{icon}</span> : null}
+        {icon ? <span className="text-[#C5A46D] shrink-0">{icon}</span> : null}
       </div>
       <p className={`text-2xl font-bold tracking-tight tabular-nums font-display ${valueColors[tone]}`}>
         {value}
@@ -182,13 +183,15 @@ export function PermissionGuard({
 }) {
   if (allowed) return <>{children}</>;
   return (
-    <div className="min-h-screen bg-[#F5F7FA] flex items-center justify-center p-6">
+    <div className="min-h-screen bg-[#F6F4EF] flex items-center justify-center p-6">
       <Card className="max-w-md w-full text-center space-y-4">
-        <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 text-[#B57A16] flex items-center justify-center mx-auto">
+        <div className="w-12 h-12 rounded-xl bg-amber-50 border border-[#C5A46D]/40 text-[#8C6A30] flex items-center justify-center mx-auto">
           <ShieldAlert className="w-6 h-6" />
         </div>
         <div>
-          <h2 className="text-lg font-bold text-[#14243A] font-display">Workspace Access Restricted</h2>
+          <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-xl font-medium text-[#14243A]">
+            Workspace Access Restricted
+          </h2>
           <p className="text-sm text-[#68778A] mt-1.5">
             Your verified account does not have permission to open the{' '}
             <span className="font-medium text-[#172B43]">{workspaceName}</span> workspace.
@@ -229,8 +232,8 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center text-center py-10 px-6 border border-dashed border-slate-200 rounded-xl bg-[#F5F7FA]/60">
-      <div className="w-11 h-11 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-[#68778A] mb-3">
+    <div className="flex flex-col items-center justify-center text-center py-10 px-6 border border-dashed border-[#14243A]/15 rounded-xl bg-[#F6F4EF]/70">
+      <div className="w-11 h-11 rounded-lg bg-white border border-[#14243A]/10 flex items-center justify-center text-[#68778A] mb-3">
         {icon}
       </div>
       <h3 className="text-sm font-semibold text-[#172B43]">{title}</h3>
@@ -249,9 +252,19 @@ export function ErrorBanner({
 }) {
   let readable = message;
   try {
-    const parsed = JSON.parse(message) as { error?: string; path?: string };
+    const parsed = JSON.parse(message) as {
+      error?: string;
+      path?: string;
+      operationType?: string;
+    };
     if (parsed.error) {
-      readable = parsed.path ? `${parsed.error} (${parsed.path})` : parsed.error;
+      if (parsed.path) {
+        readable = parsed.operationType
+          ? `${parsed.error} (${parsed.operationType} on ${parsed.path})`
+          : `${parsed.error} (${parsed.path})`;
+      } else {
+        readable = parsed.error;
+      }
     }
   } catch {
     // plain message
@@ -446,11 +459,11 @@ export function DataTable<T>({
   };
 
   return (
-    <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
+    <div className="border border-[#14243A]/10 rounded-xl bg-white overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="border-b border-slate-200 bg-[#F5F7FA]">
+            <tr className="border-b border-[#14243A]/10 bg-[#F6F4EF]/85">
               {columns.map((col) => {
                 const sortable = Boolean(col.sortValue);
                 const isSorted = sortKey === col.key;
@@ -497,9 +510,9 @@ export function DataTable<T>({
               })}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-[#14243A]/6">
             {visibleRows.map((row) => (
-              <tr key={rowKey(row)} className="hover:bg-[#F5F7FA]/80 transition-colors">
+              <tr key={rowKey(row)} className="hover:bg-[#F6F4EF]/60 transition-colors">
                 {columns.map((col) => (
                   <td
                     key={col.key}
@@ -516,7 +529,7 @@ export function DataTable<T>({
         </table>
       </div>
       {totalPages > 1 ? (
-        <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-t border-slate-200 bg-[#F5F7FA]/60 text-xs text-[#68778A]">
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-t border-[#14243A]/10 bg-[#F6F4EF]/60 text-xs text-[#68778A]">
           <span className="tabular-nums">
             Showing {startIdx + 1}–{Math.min(startIdx + effectivePageSize, sortedRows.length)} of{' '}
             {sortedRows.length}

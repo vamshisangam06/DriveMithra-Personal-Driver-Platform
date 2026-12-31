@@ -147,7 +147,10 @@ export function computeServerTripAccounting(input: {
   });
 
   const rideSubtotalInr =
-    breakdown.baseFareInr + breakdown.extraHoursChargeInr + breakdown.nightSurchargeInr;
+    breakdown.baseFareInr +
+    breakdown.extraHoursChargeInr +
+    breakdown.nightSurchargeInr +
+    (breakdown.surgeSurchargeInr ?? 0);
 
   return {
     rideSubtotalInr,
@@ -457,6 +460,36 @@ export function verifyRazorpayWebhookSignature(
   return timingSafeEqualStr(expected, signatureHeader.trim());
 }
 
+export interface WebhookTelemetryEntry {
+  event: string;
+  status: string;
+  duplicate: boolean;
+  receivedAt: string;
+}
+
+const recentWebhookEvents: WebhookTelemetryEntry[] = [];
+let totalWebhooksReceived = 0;
+let totalWebhookDuplicates = 0;
+
+export function recordWebhookTelemetry(entry: WebhookTelemetryEntry): void {
+  totalWebhooksReceived += 1;
+  if (entry.duplicate) totalWebhookDuplicates += 1;
+  recentWebhookEvents.unshift(entry);
+  if (recentWebhookEvents.length > 25) {
+    recentWebhookEvents.pop();
+  }
+}
+
+export function getWebhookTelemetrySummary() {
+  return {
+    totalReceived: totalWebhooksReceived,
+    duplicateCount: totalWebhookDuplicates,
+    dedupeCacheSize: processedWebhookKeys.size,
+    lastEventAt: recentWebhookEvents[0]?.receivedAt ?? null,
+    recentEvents: [...recentWebhookEvents],
+  };
+}
+
 export function registerWebhookEventIfNew(eventKey: string, nowMs = Date.now()): boolean {
   if (!eventKey) return false;
   if (processedWebhookKeys.has(eventKey)) {
@@ -472,6 +505,9 @@ export function registerWebhookEventIfNew(eventKey: string, nowMs = Date.now()):
 
 export function clearWebhookDedupeCacheForTests(): void {
   processedWebhookKeys.clear();
+  recentWebhookEvents.length = 0;
+  totalWebhooksReceived = 0;
+  totalWebhookDuplicates = 0;
 }
 
 export async function createRazorpayRefundOnGateway(input: {

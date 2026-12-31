@@ -32,8 +32,10 @@ import { PWAInstallButton } from '../components/pwa/PWAControls';
 import {
   adminListAuditLogs,
   adminListBookings,
+  adminListContactInquiries,
   adminListDriverEarnings,
   adminListDrivers,
+  adminListDriverTips,
   adminListEmergencyIncidents,
   adminListPayments,
   adminListPayouts,
@@ -50,8 +52,11 @@ import {
   adminSavePromotionalCampaign,
   adminSaveSystemSettings,
   adminSeedHyderabadDefaults,
+  adminSettleDriverTip,
+  adminSettleDriverTipsBatch,
   adminTogglePromotionalCampaign,
   adminToggleServiceArea,
+  adminUpdateContactInquiryStatus,
   adminUpdateDriverVerification,
   adminUpdateEmergencyIncident,
   adminUpdatePricingRule,
@@ -82,12 +87,15 @@ import {
 } from '../../server/services/reportingService';
 import { LiveTripMap } from '../components/maps/LiveTripMap';
 import { BookingDetailModal } from '../components/admin/BookingDetailModal';
+import { AdminTipSettlementCard } from '../components/admin/AdminTipSettlementCard';
 import { StaffManagementPanel } from '../components/admin/StaffManagementPanel';
 import { WorkspaceShell, type WorkspaceNavItem } from '../components/workspace/WorkspaceShell';
 import type {
   AdminAuditLog,
   BookingEventRecord,
   BookingRecord,
+  ContactInquiryRecord,
+  ContactInquiryStatus,
   CustomerProfile,
   CustomerVehicle,
   DriverDocumentRecord,
@@ -95,6 +103,7 @@ import type {
   DriverLocationRecord,
   DriverPrivateInfo,
   DriverProfile,
+  DriverTipRecord,
   EmergencyIncidentRecord,
   EmergencyStatus,
   PaymentRecord,
@@ -156,6 +165,8 @@ export function AdminDashboard() {
   const canManageCampaigns = hasPermission('manage_campaigns');
   const canManageSettings = hasPermission('manage_settings');
   const canDispatch = hasPermission('ops_dispatch');
+  const canSupport = isSuperAdmin || hasPermission('ops_support');
+  const canSafety = isSuperAdmin || hasPermission('ops_safety');
   const canViewDiagnostics = hasPermission('view_diagnostics');
 
   const [section, setSection] = useState<AdminSection>('overview');
@@ -168,12 +179,15 @@ export function AdminDashboard() {
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [incidents, setIncidents] = useState<EmergencyIncidentRecord[]>([]);
   const [tickets, setTickets] = useState<SupportTicketRecord[]>([]);
+  const [inquiries, setInquiries] = useState<ContactInquiryRecord[]>([]);
   const [pricingRules, setPricingRules] = useState<PricingRule[]>([]);
   const [serviceAreas, setServiceAreas] = useState<ServiceArea[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [driverEarnings, setDriverEarnings] = useState<DriverEarningRecord[]>([]);
   const [payouts, setPayouts] = useState<PayoutRecord[]>([]);
+  const [driverTips, setDriverTips] = useState<DriverTipRecord[]>([]);
+  const [settlingTipKey, setSettlingTipKey] = useState<string | null>(null);
   const [refunds, setRefunds] = useState<RefundRecord[]>([]);
   const [razorpayStatus, setRazorpayStatus] = useState<RazorpayClientConfigStatus | null>(null);
 
@@ -188,6 +202,12 @@ export function AdminDashboard() {
   const [activeTicket, setActiveTicket] = useState<SupportTicketRecord | null>(null);
   const [ticketResolution, setTicketResolution] = useState('');
   const [updatingTicket, setUpdatingTicket] = useState(false);
+
+  const [activeInquiry, setActiveInquiry] = useState<ContactInquiryRecord | null>(null);
+  const [inquiryStatus, setInquiryStatus] = useState<ContactInquiryStatus>('in_review');
+  const [inquiryNote, setInquiryNote] = useState('');
+  const [inquiryFilter, setInquiryFilter] = useState<'all' | ContactInquiryStatus>('all');
+  const [updatingInquiry, setUpdatingInquiry] = useState(false);
 
   // Phase 6: Refund & Payout Processing Modals
   const [activeRefund, setActiveRefund] = useState<RefundRecord | null>(null);
@@ -247,6 +267,21 @@ export function AdminDashboard() {
   const [sysHelpline, setSysHelpline] = useState(DEFAULT_SYSTEM_SETTINGS.supportHelpline);
   const [sysAllowReg, setSysAllowReg] = useState(DEFAULT_SYSTEM_SETTINGS.allowNewRegistrations);
   const [sysNotice, setSysNotice] = useState('');
+  const [sysSurgeEnabled, setSysSurgeEnabled] = useState<boolean>(
+    DEFAULT_SYSTEM_SETTINGS.surgeEnabled ?? true,
+  );
+  const [sysPeakMorningPct, setSysPeakMorningPct] = useState(
+    String(DEFAULT_SYSTEM_SETTINGS.peakMorningBonusPercent ?? 12),
+  );
+  const [sysPeakEveningPct, setSysPeakEveningPct] = useState(
+    String(DEFAULT_SYSTEM_SETTINGS.peakEveningBonusPercent ?? 20),
+  );
+  const [sysCorridorPct, setSysCorridorPct] = useState(
+    String(DEFAULT_SYSTEM_SETTINGS.hitecGachibowliBonusPercent ?? 15),
+  );
+  const [sysMaxSurgeMult, setSysMaxSurgeMult] = useState(
+    String(DEFAULT_SYSTEM_SETTINGS.maxSurgeMultiplier ?? 1.6),
+  );
   const [savingSysSettings, setSavingSysSettings] = useState(false);
   const [sysSettingsSavedMsg, setSysSettingsSavedMsg] = useState<string | null>(null);
 
@@ -315,6 +350,7 @@ export function AdminDashboard() {
         aList,
         iList,
         tList,
+        inqList,
         payList,
         earnList,
         payoutList,
@@ -323,6 +359,7 @@ export function AdminDashboard() {
         revList,
         promoList,
         sysCfg,
+        tipsList,
       ] = await Promise.all([
         adminListUsers(),
         adminListDrivers(),
@@ -332,6 +369,7 @@ export function AdminDashboard() {
         canViewDiagnostics ? adminListAuditLogs().catch(() => []) : Promise.resolve([]),
         adminListEmergencyIncidents(),
         adminListSupportTickets(),
+        canSupport ? adminListContactInquiries().catch(() => []) : Promise.resolve([]),
         adminListPayments(),
         adminListDriverEarnings(),
         adminListPayouts(),
@@ -340,6 +378,7 @@ export function AdminDashboard() {
         adminListReviews(),
         listPromotionalCampaigns(false),
         fetchSystemSettings(),
+        adminListDriverTips().catch(() => []),
       ]);
       setUsers(uList);
       setDrivers(dList);
@@ -349,9 +388,11 @@ export function AdminDashboard() {
       setAuditLogs(aList);
       setIncidents(iList);
       setTickets(tList);
+      setInquiries(inqList);
       setPayments(payList);
       setDriverEarnings(earnList);
       setPayouts(payoutList);
+      setDriverTips(tipsList);
       setRefunds(refundList);
       setRazorpayStatus(rzpStatus);
       setReviews(revList);
@@ -362,12 +403,29 @@ export function AdminDashboard() {
       setSysHelpline(sysCfg.supportHelpline);
       setSysAllowReg(sysCfg.allowNewRegistrations);
       setSysNotice(sysCfg.maintenanceNotice || '');
+      setSysSurgeEnabled(sysCfg.surgeEnabled ?? DEFAULT_SYSTEM_SETTINGS.surgeEnabled ?? true);
+      setSysPeakMorningPct(
+        String(sysCfg.peakMorningBonusPercent ?? DEFAULT_SYSTEM_SETTINGS.peakMorningBonusPercent ?? 12),
+      );
+      setSysPeakEveningPct(
+        String(sysCfg.peakEveningBonusPercent ?? DEFAULT_SYSTEM_SETTINGS.peakEveningBonusPercent ?? 20),
+      );
+      setSysCorridorPct(
+        String(
+          sysCfg.hitecGachibowliBonusPercent ??
+            DEFAULT_SYSTEM_SETTINGS.hitecGachibowliBonusPercent ??
+            15,
+        ),
+      );
+      setSysMaxSurgeMult(
+        String(sysCfg.maxSurgeMultiplier ?? DEFAULT_SYSTEM_SETTINGS.maxSurgeMultiplier ?? 1.6),
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load admin operations data.');
     } finally {
       setLoading(false);
     }
-  }, [canViewDiagnostics]);
+  }, [canSupport, canViewDiagnostics]);
 
   useEffect(() => {
     void loadAll();
@@ -608,6 +666,11 @@ export function AdminDashboard() {
         supportHelpline: sysHelpline,
         allowNewRegistrations: sysAllowReg,
         maintenanceNotice: sysNotice,
+        surgeEnabled: sysSurgeEnabled,
+        peakMorningBonusPercent: Number(sysPeakMorningPct),
+        peakEveningBonusPercent: Number(sysPeakEveningPct),
+        hitecGachibowliBonusPercent: Number(sysCorridorPct),
+        maxSurgeMultiplier: Number(sysMaxSurgeMult),
       });
       setSysSettingsSavedMsg('Platform settings saved and recorded in audit logs.');
       await loadAll();
@@ -666,7 +729,7 @@ export function AdminDashboard() {
   };
 
   const handleUpdateIncident = async (status: EmergencyStatus) => {
-    if (!activeIncident) return;
+    if (!activeIncident || !canSafety) return;
     setUpdatingIncident(true);
     setError(null);
     try {
@@ -682,7 +745,7 @@ export function AdminDashboard() {
   };
 
   const handleUpdateTicket = async (status: SupportTicketStatus) => {
-    if (!activeTicket) return;
+    if (!activeTicket || !canSupport) return;
     setUpdatingTicket(true);
     setError(null);
     try {
@@ -694,6 +757,22 @@ export function AdminDashboard() {
       setError(err instanceof Error ? err.message : 'Failed to update support ticket.');
     } finally {
       setUpdatingTicket(false);
+    }
+  };
+
+  const handleSaveInquiry = async () => {
+    if (!activeInquiry || !canSupport) return;
+    setUpdatingInquiry(true);
+    setError(null);
+    try {
+      await adminUpdateContactInquiryStatus(activeInquiry.inquiryId, inquiryStatus, inquiryNote);
+      setActiveInquiry(null);
+      setInquiryNote('');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update contact enquiry.');
+    } finally {
+      setUpdatingInquiry(false);
     }
   };
 
@@ -899,6 +978,35 @@ export function AdminDashboard() {
             <>
               {section === 'overview' ? (
                 <div className="space-y-6">
+                  <div className="rounded-xl bg-[#14243A] text-white p-5 sm:p-6 border border-[#14243A] flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+                    <div className="space-y-2 max-w-xl">
+                      <div className="flex items-center gap-2.5">
+                        <span className="h-px w-8 bg-[#C5A46D]" aria-hidden="true" />
+                        <span className="text-[11px] font-medium tracking-[0.14em] text-[#C5A46D] uppercase">
+                          Platform Administration · Hyderabad
+                        </span>
+                      </div>
+                      <h2
+                        style={{ fontFamily: 'var(--font-editorial)' }}
+                        className="text-2xl sm:text-3xl font-medium tracking-tight text-white"
+                      >
+                        {formatInr(totalCapturedRevenueInr)}{' '}
+                        <span className="text-base font-normal text-slate-300">captured revenue</span>
+                      </h2>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        {verifiedDriversCount} verified chauffeurs · {onlineDriversCount} online · {activeBookingsCount} active booking{activeBookingsCount === 1 ? '' : 's'} · {pendingDriversCount} KYC pending.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      <Button variant="accent" size="sm" onClick={() => setSection('drivers')}>
+                        KYC Queue ({pendingDriversCount})
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => setSection('bookings')}>
+                        Bookings ({activeBookingsCount})
+                      </Button>
+                    </div>
+                  </div>
+
                   {/* KPI Row */}
                   <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-4">
                     <Card>
@@ -963,7 +1071,7 @@ export function AdminDashboard() {
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                     <Card>
                       <p className="text-xs text-slate-500">Captured Revenue (INR)</p>
-                      <p className="text-2xl font-bold font-mono tabular-nums text-[#14243A] mt-1">
+                      <p className="text-2xl font-bold font-mono tabular-nums text-[#8C6A30] mt-1">
                         {formatInr(totalCapturedRevenueInr)}
                       </p>
                     </Card>
@@ -975,7 +1083,7 @@ export function AdminDashboard() {
                     </Card>
                     <Card>
                       <p className="text-xs text-slate-500">Driver Net Credited</p>
-                      <p className="text-2xl font-bold font-mono tabular-nums text-[#12A89D] mt-1">
+                      <p className="text-2xl font-bold font-mono tabular-nums text-[#16865B] mt-1">
                         {formatInr(totalDriverNetEarningsInr)}
                       </p>
                     </Card>
@@ -994,18 +1102,18 @@ export function AdminDashboard() {
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <Card>
                       <div className="flex items-center gap-2 mb-4">
-                        <ShieldCheck className="w-5 h-5 text-[#12A89D]" />
-                        <h2 className="text-base font-semibold text-[#14243A]">
+                        <ShieldCheck className="w-5 h-5 text-[#C5A46D]" />
+                        <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                           Platform Infrastructure Checklist
                         </h2>
                       </div>
                       <ul className="space-y-2.5 text-sm text-slate-700">
                         <li className="flex items-center justify-between">
-                          <span>Firebase Auth & Firestore Database</span>
+                          <span>Firebase Auth &amp; Firestore Database</span>
                           <StatusLabel tone="success" label="Connected" />
                         </li>
                         <li className="flex items-center justify-between">
-                          <span>Firestore Security Rules (PII & Financial Guard)</span>
+                          <span>Firestore Security Rules (PII &amp; Financial Guard)</span>
                           <StatusLabel tone="success" label="Deployed" />
                         </li>
                         <li className="flex items-center justify-between">
@@ -1030,7 +1138,7 @@ export function AdminDashboard() {
                       <div className="flex items-center justify-between mb-4">
                         <div className="flex items-center gap-2">
                           <Activity className="w-5 h-5 text-[#12A89D]" />
-                          <h2 className="text-base font-semibold text-[#14243A]">
+                          <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                             Pending Driver Approvals
                           </h2>
                         </div>
@@ -1510,98 +1618,228 @@ export function AdminDashboard() {
                       key: 'actions',
                       header: 'Actions',
                       align: 'right',
-                      render: (i) => (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => {
-                            setActiveIncident(i);
-                            setIncidentNotes(i.adminNotes ?? '');
-                          }}
-                        >
-                          Respond
-                        </Button>
-                      ),
+                      render: (i) =>
+                        canSafety ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                              setActiveIncident(i);
+                              setIncidentNotes(i.adminNotes ?? '');
+                            }}
+                          >
+                            Respond
+                          </Button>
+                        ) : (
+                          <StatusLabel tone="neutral" label="View only" />
+                        ),
                     },
                   ]}
                 />
               ) : null}
 
               {section === 'support' ? (
-                <DataTable
-                  rows={tickets}
-                  rowKey={(t) => t.ticketId}
-                  emptyTitle="No support tickets submitted yet"
-                  emptyDescription="Customer and chauffeur support requests appear here for Operations resolution."
-                  columns={[
-                    {
-                      key: 'user',
-                      header: 'Submitted By',
-                      render: (t) => (
+                <div className="space-y-6">
+                  <div className="space-y-3">
+                    <h2
+                      style={{ fontFamily: 'var(--font-editorial)' }}
+                      className="text-lg font-medium text-[#14243A]"
+                    >
+                      Customer &amp; Driver Support Tickets ({tickets.length})
+                    </h2>
+                    <DataTable
+                      rows={tickets}
+                      rowKey={(t) => t.ticketId}
+                      emptyTitle="No support tickets submitted yet"
+                      emptyDescription="Customer and chauffeur support requests appear here for Operations resolution."
+                      columns={[
+                        {
+                          key: 'user',
+                          header: 'Submitted By',
+                          render: (t) => (
+                            <div>
+                              <p className="font-medium text-slate-900 text-xs">{t.userName}</p>
+                              <p className="text-[11px] text-slate-500 capitalize">{t.userRole}</p>
+                            </div>
+                          ),
+                        },
+                        {
+                          key: 'category',
+                          header: 'Category',
+                          render: (t) => (
+                            <span className="text-xs capitalize text-slate-700">
+                              {t.category.replace('_', ' ')}
+                            </span>
+                          ),
+                        },
+                        {
+                          key: 'subject',
+                          header: 'Subject & Booking',
+                          render: (t) => (
+                            <div>
+                              <p className="text-xs font-semibold text-slate-900">{t.subject}</p>
+                              {t.bookingReference ? (
+                                <p className="text-[11px] font-mono text-slate-500">
+                                  {t.bookingReference}
+                                </p>
+                              ) : null}
+                            </div>
+                          ),
+                        },
+                        {
+                          key: 'status',
+                          header: 'Status',
+                          render: (t) => (
+                            <StatusLabel
+                              tone={
+                                t.status === 'resolved'
+                                  ? 'success'
+                                  : t.status === 'in_review'
+                                    ? 'info'
+                                    : 'warning'
+                              }
+                              label={t.status.replace('_', ' ')}
+                            />
+                          ),
+                        },
+                        {
+                          key: 'actions',
+                          header: 'Actions',
+                          align: 'right',
+                          render: (t) =>
+                            canSupport ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => {
+                                  setActiveTicket(t);
+                                  setTicketResolution(t.adminResolution ?? '');
+                                }}
+                              >
+                                Manage
+                              </Button>
+                            ) : (
+                              <StatusLabel tone="neutral" label="View only" />
+                            ),
+                        },
+                      ]}
+                    />
+                  </div>
+
+                  {canSupport ? (
+                    <Card className="space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
-                          <p className="font-medium text-slate-900 text-xs">{t.userName}</p>
-                          <p className="text-[11px] text-slate-500 capitalize">{t.userRole}</p>
+                          <h2
+                            style={{ fontFamily: 'var(--font-editorial)' }}
+                            className="text-lg font-medium text-[#14243A]"
+                          >
+                            Public Website Enquiries ({inquiries.length})
+                          </h2>
+                          <span className="text-xs text-[#68778A]">Submitted from /contact</span>
                         </div>
-                      ),
-                    },
-                    {
-                      key: 'category',
-                      header: 'Category',
-                      render: (t) => (
-                        <span className="text-xs capitalize text-slate-700">
-                          {t.category.replace('_', ' ')}
-                        </span>
-                      ),
-                    },
-                    {
-                      key: 'subject',
-                      header: 'Subject & Booking',
-                      render: (t) => (
-                        <div>
-                          <p className="text-xs font-semibold text-slate-900">{t.subject}</p>
-                          {t.bookingReference ? (
-                            <p className="text-[11px] font-mono text-slate-500">
-                              {t.bookingReference}
-                            </p>
-                          ) : null}
+                        <div className="flex flex-wrap gap-1 p-1 bg-[#F6F4EF] border border-[#14243A]/10 rounded-lg">
+                          {(
+                            [
+                              ['all', `All (${inquiries.length})`],
+                              ['open', `Open (${inquiries.filter((i) => i.status === 'open').length})`],
+                              [
+                                'in_review',
+                                `In Review (${inquiries.filter((i) => i.status === 'in_review').length})`,
+                              ],
+                              [
+                                'resolved',
+                                `Resolved (${inquiries.filter((i) => i.status === 'resolved').length})`,
+                              ],
+                            ] as ['all' | ContactInquiryStatus, string][]
+                          ).map(([key, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => setInquiryFilter(key)}
+                              className={`px-2.5 py-1 text-xs font-medium rounded-md tabular-nums transition-colors cursor-pointer ${
+                                inquiryFilter === key
+                                  ? 'bg-[#14243A] text-white'
+                                  : 'text-[#68778A] hover:text-[#14243A]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
                         </div>
-                      ),
-                    },
-                    {
-                      key: 'status',
-                      header: 'Status',
-                      render: (t) => (
-                        <StatusLabel
-                          tone={
-                            t.status === 'resolved'
-                              ? 'success'
-                              : t.status === 'in_review'
-                                ? 'info'
-                                : 'warning'
-                          }
-                          label={t.status.replace('_', ' ')}
-                        />
-                      ),
-                    },
-                    {
-                      key: 'actions',
-                      header: 'Actions',
-                      align: 'right',
-                      render: (t) => (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => {
-                            setActiveTicket(t);
-                            setTicketResolution(t.adminResolution ?? '');
-                          }}
-                        >
-                          Manage
-                        </Button>
-                      ),
-                    },
-                  ]}
-                />
+                      </div>
+                      <DataTable
+                        rows={
+                          inquiryFilter === 'all'
+                            ? inquiries
+                            : inquiries.filter((inq) => inq.status === inquiryFilter)
+                        }
+                        rowKey={(inq) => inq.inquiryId}
+                        emptyTitle="No public enquiries"
+                        emptyDescription="Messages submitted through the DriveMithra Contact page appear here."
+                        columns={[
+                          {
+                            key: 'ref',
+                            header: 'Reference',
+                            render: (inq) => (
+                              <div>
+                                <p className="font-mono text-xs font-semibold text-[#14243A]">
+                                  {inq.ticketRef}
+                                </p>
+                                <p className="text-xs text-[#68778A]">
+                                  {inq.fullName} · {inq.email}
+                                </p>
+                              </div>
+                            ),
+                          },
+                          {
+                            key: 'topic',
+                            header: 'Topic',
+                            render: (inq) => (
+                              <span className="text-xs text-[#172B43]">{inq.topic}</span>
+                            ),
+                          },
+                          {
+                            key: 'status',
+                            header: 'Status',
+                            render: (inq) => (
+                              <StatusLabel
+                                tone={
+                                  inq.status === 'resolved'
+                                    ? 'success'
+                                    : inq.status === 'in_review'
+                                      ? 'info'
+                                      : 'warning'
+                                }
+                                label={inq.status.replace('_', ' ')}
+                              />
+                            ),
+                          },
+                          {
+                            key: 'actions',
+                            header: 'Actions',
+                            align: 'right',
+                            render: (inq) => (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => {
+                                  setActiveInquiry(inq);
+                                  setInquiryStatus(
+                                    inq.status === 'resolved' ? 'resolved' : 'in_review',
+                                  );
+                                  setInquiryNote(inq.adminNotes ?? '');
+                                }}
+                              >
+                                Review
+                              </Button>
+                            ),
+                          },
+                        ]}
+                      />
+                    </Card>
+                  ) : null}
+                </div>
               ) : null}
 
               {section === 'pricing' ? (
@@ -1699,7 +1937,7 @@ export function AdminDashboard() {
                 <div className="space-y-6">
                   <Card className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-semibold text-[#14243A]">
+                      <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                         Razorpay Gateway & Customer Payment Ledger
                       </h2>
                       <p className="text-xs text-slate-500">
@@ -1827,7 +2065,7 @@ export function AdminDashboard() {
                   />
 
                   <div className="space-y-2">
-                    <h2 className="text-base font-semibold text-[#14243A]">
+                    <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                       Customer Refund Queue ({refunds.length})
                     </h2>
                     <DataTable
@@ -1907,7 +2145,7 @@ export function AdminDashboard() {
                 <div className="space-y-6">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-semibold text-[#14243A]">
+                      <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                         Chauffeur Payout Settlement Queue
                       </h2>
                       <p className="text-xs text-slate-500">
@@ -2018,8 +2256,48 @@ export function AdminDashboard() {
                     ]}
                   />
 
+                  <AdminTipSettlementCard
+                    tips={driverTips}
+                    settlingId={settlingTipKey}
+                    onSettleTip={(tip) => {
+                      setSettlingTipKey(tip.tipId);
+                      setError(null);
+                      void adminSettleDriverTip(tip)
+                        .then(() =>
+                          setDriverTips((prev) =>
+                            prev.map((item) =>
+                              item.tipId === tip.tipId ? { ...item, status: 'settled' } : item,
+                            ),
+                          ),
+                        )
+                        .catch((err) =>
+                          setError(err instanceof Error ? err.message : 'Unable to settle tip.'),
+                        )
+                        .finally(() => setSettlingTipKey(null));
+                    }}
+                    onSettleDriverTips={(driverId, driverName, pendingTips) => {
+                      setSettlingTipKey(`driver:${driverId}`);
+                      setError(null);
+                      void adminSettleDriverTipsBatch(driverId, driverName, pendingTips)
+                        .then(() => {
+                          const settledIds = new Set(pendingTips.map((t) => t.tipId));
+                          setDriverTips((prev) =>
+                            prev.map((item) =>
+                              settledIds.has(item.tipId) ? { ...item, status: 'settled' } : item,
+                            ),
+                          );
+                        })
+                        .catch((err) =>
+                          setError(
+                            err instanceof Error ? err.message : 'Unable to settle driver tips.',
+                          ),
+                        )
+                        .finally(() => setSettlingTipKey(null));
+                    }}
+                  />
+
                   <div className="space-y-2">
-                    <h2 className="text-base font-semibold text-[#14243A]">
+                    <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                       Driver Earnings Ledger ({driverEarnings.length})
                     </h2>
                     <DataTable
@@ -2233,7 +2511,7 @@ export function AdminDashboard() {
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-semibold text-[#14243A]">
+                      <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                         Customer Reviews & Moderation ({reviews.length})
                       </h2>
                       <p className="text-xs text-slate-500">
@@ -2341,7 +2619,7 @@ export function AdminDashboard() {
                   <Card className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <h2 className="text-base font-semibold text-[#14243A]">
+                        <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                           Hyderabad Operations Analytics & CSV Exports
                         </h2>
                         <p className="text-xs text-slate-500">
@@ -2650,11 +2928,11 @@ export function AdminDashboard() {
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                   <Card className="lg:col-span-5 space-y-4">
                     <div>
-                      <h2 className="text-base font-semibold text-[#14243A]">
+                      <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                         Platform Application Settings
                       </h2>
                       <p className="text-xs text-slate-500">
-                        Global matching window, dispatch radius, support helpline, and registration controls
+                        Live dispatch rules (matching window &amp; radius enforced on every Hyderabad booking), support helpline, and registration controls
                       </p>
                     </div>
                     {sysSettingsSavedMsg ? (
@@ -2736,8 +3014,93 @@ export function AdminDashboard() {
                           checked={sysAllowReg}
                           onChange={(e) => setSysAllowReg(e.target.checked)}
                         />
-                        <span>Allow new Customer & Driver registrations</span>
+                        <span>Allow new Customer &amp; Driver registrations</span>
                       </label>
+
+                      <div className="pt-3 mt-2 border-t border-slate-100 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-semibold text-[#14243A]">
+                              Dynamic Surge Controls (Hyderabad)
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              Controls peak traffic windows &amp; HITEC City / Gachibowli demand bonuses.
+                            </p>
+                          </div>
+                          <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer shrink-0">
+                            <input
+                              type="checkbox"
+                              checked={sysSurgeEnabled}
+                              onChange={(e) => setSysSurgeEnabled(e.target.checked)}
+                            />
+                            <span>Enabled</span>
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              Morning Peak (8–11 AM) %
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={40}
+                              step={1}
+                              value={sysPeakMorningPct}
+                              disabled={!sysSurgeEnabled}
+                              onChange={(e) => setSysPeakMorningPct(e.target.value)}
+                              className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-mono disabled:bg-slate-50 disabled:text-slate-400"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              Evening Peak (5–9 PM) %
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={50}
+                              step={1}
+                              value={sysPeakEveningPct}
+                              disabled={!sysSurgeEnabled}
+                              onChange={(e) => setSysPeakEveningPct(e.target.value)}
+                              className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-mono disabled:bg-slate-50 disabled:text-slate-400"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              HITEC / Gachibowli %
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={40}
+                              step={1}
+                              value={sysCorridorPct}
+                              disabled={!sysSurgeEnabled}
+                              onChange={(e) => setSysCorridorPct(e.target.value)}
+                              className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-mono disabled:bg-slate-50 disabled:text-slate-400"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              Max Surge Cap (×)
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={2.5}
+                              step={0.05}
+                              value={sysMaxSurgeMult}
+                              disabled={!sysSurgeEnabled}
+                              onChange={(e) => setSysMaxSurgeMult(e.target.value)}
+                              className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-mono disabled:bg-slate-50 disabled:text-slate-400"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
                       <Button type="submit" disabled={savingSysSettings} className="w-full">
                         {savingSysSettings ? 'Saving Settings...' : 'Save Platform Settings'}
                       </Button>
@@ -2749,7 +3112,7 @@ export function AdminDashboard() {
                       <div className="flex items-center gap-2">
                         <Tag className="w-5 h-5 text-[#12A89D]" />
                         <div>
-                          <h2 className="text-base font-semibold text-[#14243A]">
+                          <h2 style={{ fontFamily: 'var(--font-editorial)' }} className="text-lg font-medium text-[#14243A]">
                             Promotional Campaigns ({promoCampaigns.length})
                           </h2>
                           <p className="text-xs text-slate-500">
@@ -3406,7 +3769,7 @@ export function AdminDashboard() {
             </div>
 
             <div className="flex flex-wrap justify-between gap-2 pt-2 border-t border-slate-100">
-              {activeIncident.driverId ? (
+              {activeIncident.driverId && canVerifyDrivers ? (
                 <Button
                   size="sm"
                   variant="danger"
@@ -3501,6 +3864,64 @@ export function AdminDashboard() {
                 onClick={() => void handleUpdateTicket('resolved')}
               >
                 {updatingTicket ? 'Saving...' : 'Resolve Ticket'}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      {/* Public Contact Enquiry Review Modal */}
+      <Modal
+        open={Boolean(activeInquiry)}
+        title={`Enquiry · ${activeInquiry?.ticketRef ?? ''}`}
+        onClose={() => setActiveInquiry(null)}
+      >
+        {activeInquiry ? (
+          <div className="space-y-4 text-sm">
+            <div className="p-3.5 rounded-xl bg-[#F6F4EF] border border-[#14243A]/10 space-y-1 text-xs text-[#172B43]">
+              <p className="font-semibold text-[#14243A]">
+                {activeInquiry.fullName} ({activeInquiry.email}
+                {activeInquiry.phone ? ` · ${activeInquiry.phone}` : ''})
+              </p>
+              <p className="text-[#68778A]">{activeInquiry.topic}</p>
+              <p className="pt-1 whitespace-pre-wrap leading-relaxed">{activeInquiry.message}</p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#14243A] mb-1">Status</label>
+              <select
+                value={inquiryStatus}
+                onChange={(e) => setInquiryStatus(e.target.value as ContactInquiryStatus)}
+                className="w-full h-10 px-3 rounded-xl border border-[#14243A]/15 text-sm bg-white"
+              >
+                <option value="open">Open</option>
+                <option value="in_review">In Review</option>
+                <option value="resolved">Resolved</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#14243A] mb-1">Staff Notes</label>
+              <textarea
+                rows={3}
+                value={inquiryNote}
+                onChange={(e) => setInquiryNote(e.target.value)}
+                placeholder="Record callback notes or resolution summary..."
+                className="w-full p-3 rounded-xl border border-[#14243A]/15 text-sm"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setActiveInquiry(null)}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                variant="accent"
+                disabled={updatingInquiry}
+                onClick={() => void handleSaveInquiry()}
+              >
+                {updatingInquiry ? 'Saving...' : 'Save Update'}
               </Button>
             </div>
           </div>

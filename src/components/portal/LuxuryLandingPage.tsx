@@ -3,7 +3,6 @@ import {
   ArrowRight,
   Calendar,
   Car,
-  ChevronDown,
   Clock,
   Mail,
   Menu,
@@ -14,6 +13,7 @@ import type { BookingCategory } from '../../types/domain';
 import { PWAInstallButton } from '../pwa/PWAControls';
 import { Modal } from '../ui/Primitives';
 import type { PublicSubPage } from '../../pages/LegalAndContactPages';
+import { FaqAccordion } from './FaqAccordion';
 import {
   LuxuryFareEstimator,
   LuxuryHyderabadZoneExplorer,
@@ -151,39 +151,6 @@ const WHY_POINTS = [
   {
     title: 'Technology That Works for You',
     description: 'A modern platform designed to bring customers, drivers and booking operations together.',
-  },
-];
-
-const FAQS = [
-  {
-    question: 'How can I book a driver?',
-    answer:
-      'Choose your pickup and destination, select your preferred date and time, and follow the booking process on DriveMithra.',
-  },
-  {
-    question: 'Can I book a driver for outstation travel?',
-    answer:
-      'Outstation bookings can be made where this service is available on the platform. Check your pickup zone and service selection inside the booking portal.',
-  },
-  {
-    question: 'How can I become a DriveMithra driver?',
-    answer:
-      'Choose Become a Driver, register your details and complete the required onboarding and verification process.',
-  },
-  {
-    question: 'How do I manage my bookings?',
-    answer:
-      'Sign in to your customer account to access your bookings, vehicle profiles, receipts, and available trip information.',
-  },
-  {
-    question: 'What payment methods are available?',
-    answer:
-      'Available payment methods, including supported online payment options, are displayed during the booking and checkout process.',
-  },
-  {
-    question: 'How can I get assistance?',
-    answer:
-      'Contact DriveMithra through the available customer support channels inside your portal or use the helpline details in the Contact section.',
   },
 ];
 
@@ -806,7 +773,6 @@ export function LuxuryLandingEditorial({
   onBookZone,
   onApplyEstimate,
 }: LuxuryLandingEditorialProps) {
-  const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [internalZone, setInternalZone] = useState(selectedZone);
   const activeZone = onSelectZone ? selectedZone : internalZone;
   const handleSelectZone = onSelectZone ?? setInternalZone;
@@ -1133,61 +1099,8 @@ export function LuxuryLandingEditorial({
         </div>
       </section>
 
-      {/* Section 10: Frequently Asked Questions */}
-      <section id="faqs" className="bg-white py-20 sm:py-28 px-5 sm:px-8 border-t border-[#14243A]/10">
-        <div className="max-w-4xl mx-auto space-y-10">
-          <div className="text-center space-y-2">
-            <h2
-              style={{ fontFamily: 'var(--font-editorial)' }}
-              className="text-3xl sm:text-4xl font-medium text-[#14243A]"
-            >
-              Frequently Asked Questions
-            </h2>
-            <p
-              style={{ fontFamily: 'var(--font-manrope)' }}
-              className="text-sm text-[#68778A]"
-            >
-              Straightforward answers about booking, driver onboarding, and platform support.
-            </p>
-          </div>
-
-          <div className="divide-y divide-[#14243A]/10 border-t border-b border-[#14243A]/10">
-            {FAQS.map((item, idx) => {
-              const isOpen = openFaq === idx;
-              return (
-                <div key={item.question}>
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    onClick={() => setOpenFaq(isOpen ? null : idx)}
-                    className="w-full py-5 flex items-center justify-between gap-4 text-left cursor-pointer"
-                  >
-                    <span
-                      style={{ fontFamily: 'var(--font-editorial)' }}
-                      className="text-lg sm:text-xl font-medium text-[#14243A]"
-                    >
-                      {item.question}
-                    </span>
-                    <ChevronDown
-                      className={`w-5 h-5 text-[#C5A46D] shrink-0 transition-transform duration-200 ${
-                        isOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-                  {isOpen ? (
-                    <p
-                      style={{ fontFamily: 'var(--font-manrope)' }}
-                      className="pb-5 text-sm text-[#68778A] leading-relaxed max-w-3xl"
-                    >
-                      {item.answer}
-                    </p>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
+      {/* Section 10: Interactive FAQ Accordion (Customers & Drivers) */}
+      <FaqAccordion />
 
       {/* Section 11: Final Call to Action */}
       <section className="relative bg-[#14243A] text-white py-24 sm:py-32 px-5 sm:px-8 overflow-hidden">
